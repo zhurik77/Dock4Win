@@ -577,15 +577,29 @@ impl Renderer {
         self.icons.insert(key, icon);
     }
 
+    pub fn has_wallpaper(&self) -> bool {
+        self.icons.contains_key(crate::wallpaper::KEY)
+    }
+
+    pub fn set_wallpaper(&mut self, image: Option<Icon>) {
+        self.base = None;
+        self.bitmaps.remove(crate::wallpaper::KEY);
+        self.icons.remove(crate::wallpaper::KEY);
+        if let Some(image) = image {
+            self.add_icon(crate::wallpaper::KEY.to_owned(), image);
+        }
+    }
+
     /// Drops the icons `stays` does not answer for.
     pub fn retain_icons(&mut self, stays: impl Fn(&str) -> bool) {
-        self.icons.retain(|key, _| stays(key));
-        self.bitmaps.retain(|key, _| stays(key));
+        self.icons
+            .retain(|key, _| key == crate::wallpaper::KEY || stays(key));
+        self.bitmaps
+            .retain(|key, _| key == crate::wallpaper::KEY || stays(key));
     }
 
     pub fn clear_icons(&mut self) {
-        self.icons.clear();
-        self.bitmaps.clear();
+        self.retain_icons(|_| false);
     }
 
     /// Lets go of the drawing surface and what the graphics device holds for
@@ -656,8 +670,12 @@ impl Renderer {
         } else {
             view.look.corners
         };
-        // A wallpaper shows sharp by leaving the blur out.
-        let blurred = view.look.glass.has_backdrop()
+        // Do not sample the desktop behind a fully painted wallpaper.
+        let frosted = view.launch.is_some()
+            && view.look.blur
+            && self.icons.contains_key(crate::wallpaper::KEY);
+        let blurred = !frosted
+            && view.look.glass.has_backdrop()
             && (view.launch.is_none() || !view.look.mirrored || view.look.blur);
         let grid = view.launch.filter(|_| view.field.is_empty());
         let base = grid.map(|launch| GridBase {

@@ -59,9 +59,14 @@ impl Painter<'_> {
         } else {
             1.0
         };
-        // The wallpaper keeps its colours, only darker or paler. Without it,
-        // a colour of our own hides what is behind.
-        let shade = match (self.look.mirrored, self.look.dark) {
+        // Launcher blur is independent of the smaller search panel's glass
+        // preference. Only the wallpaper is filtered, never the glyphs.
+        let wallpaper = if self.look.blur {
+            self.bitmap(crate::wallpaper::KEY)?
+        } else {
+            None
+        };
+        let shade = match (wallpaper.is_some() || self.look.mirrored, self.look.dark) {
             (true, true) => color(0, 0, 0, self.look.dim),
             (true, false) => color(255, 255, 255, self.look.dim),
             (false, true) => color(16, 18, 24, alpha),
@@ -69,6 +74,11 @@ impl Painter<'_> {
         };
         // SAFETY: Drawing on the surface of the frame in progress.
         unsafe { self.target.surface.Clear(Some(&shade)) };
+        if let Some(image) = wallpaper {
+            let bounds = rect(0., 0., launch.width, launch.height);
+            self.draw_bitmap(&image, bounds, None)?;
+            self.fill(bounds, 0., shade);
+        }
         if !view.field.is_empty() {
             self.draw_results(view, launch, chip_areas)?;
             self.draw_popup(view, launch);

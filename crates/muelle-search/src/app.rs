@@ -81,6 +81,7 @@ const WM_APP_CONTENTS: u32 = WM_APP + 5;
 const WM_APP_DICTIONARY: u32 = WM_APP + 6;
 /// What Start shows has been read for the launcher.
 const WM_APP_START: u32 = WM_APP + 7;
+const WM_APP_WALLPAPER: u32 = WM_APP + 8;
 const DICTIONARY_CACHE_LIMIT: usize = 128;
 
 /// The tallest a full definition gets before it scrolls.
@@ -241,6 +242,7 @@ struct App {
     page_icons: HashSet<String>,
     icon_requests: Sender<icons::Request>,
     icon_results: Receiver<Loaded>,
+    wallpaper: crate::wallpaper::Wallpaper,
     icons_requested: HashSet<String>,
 
     dictionary_worker: Option<(
@@ -442,6 +444,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         page_icons: HashSet::new(),
         icon_requests,
         icon_results,
+        wallpaper: crate::wallpaper::Wallpaper::new(window, WM_APP_WALLPAPER),
         icons_requested: HashSet::new(),
         dictionary_worker: Dictionary::installed()
             .map(|dict| dictionary::spawn(window, WM_APP_DICTIONARY, dict)),
@@ -1443,7 +1446,13 @@ fn show(window: HWND, launcher: bool) {
         );
     }
     // Made before the first picture, which depends on whether there is one.
-    let mirror = launcher.then(|| Mirror::new(area)).flatten();
+    // The window is now on the target monitor. On a cache hit there is no
+    // reason to register a second full-screen DWM thumbnail.
+    let frosted = with_app(|app| {
+        app.wallpaper
+            .on_open(area, launcher && app.look.blur, &mut app.renderer)
+    }) == Some(true);
+    let mirror = (launcher && !frosted).then(|| Mirror::new(area)).flatten();
     let mirrored = mirror.is_some();
     with_app(|app| app.look.mirrored = mirrored);
     let slides = animations_on();
@@ -1805,6 +1814,7 @@ fn wakes(message: u32) -> bool {
         message,
         WM_APP_INDEX
             | WM_APP_START
+            | WM_APP_WALLPAPER
             | WM_APP_ICON
             | WM_APP_CONTENTS
             | WM_APP_DICTIONARY
@@ -1871,6 +1881,13 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
         WM_APP_INDEX => with_app(App::receive_index)?,
         WM_APP_START => with_app(App::receive_start)?,
         WM_APP_ICON => with_app(App::receive_icons)?,
+        WM_APP_WALLPAPER => with_app(|app| {
+            if app.wallpaper.receive(&mut app.renderer) && app.launch.is_some() && app.look.blur {
+                Action::Redraw
+            } else {
+                Action::None
+            }
+        })?,
         WM_APP_CONTENTS => with_app(App::receive_contents)?,
         WM_APP_DICTIONARY => with_app(App::receive_dictionary)?,
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
