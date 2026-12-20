@@ -834,14 +834,17 @@ fn native_popup_overflow_and_layout_changes_keep_input_in_sync() -> Result<()> {
     });
     for style in [IslandStyle::Notch, IslandStyle::Bubble] {
         look.widgets.island_style = style;
-        for scale in [1.0, 1.5, 2.0] {
+        // With all providers enabled and an extra monthly limit, even at
+        // 100% a 768px display needs scrolling. Cover both sides of the fit.
+        for (scale, height) in [(1.0, 1080), (1.0, 768), (1.5, 768), (2.0, 768)] {
             look.scale = scale;
+            look.screen.top = -height;
             for light in [false, true] {
                 look.light = light;
                 bar.usage_scroll = 0.0;
                 bar.build(&gfx, &look)?;
-                assert!(bar.visual_height <= 769, "popup must fit a 768 px display");
-                if scale == 1.0 {
+                assert!(bar.visual_height <= height + 1, "popup must fit its display");
+                if height == 1080 {
                     assert!(bar.usage_viewport.is_none());
                     continue;
                 }

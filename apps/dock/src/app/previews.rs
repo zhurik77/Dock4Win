@@ -372,6 +372,9 @@ mod preview_order_tests {
         let _queue = queue()?;
         let mut fixture = Fixture::new()?;
         let app = &mut fixture.app;
+        // Both applications have one window. Exercise replacement dwell
+        // independently of the default multiple-window-only preference.
+        app.config.window_previews = muelle_config::WindowPreviews::Always;
         app.windows = vec![
             window(app.visual.0 as isize, "putty", false),
             window(app.input.0 as isize, "editor", false),
