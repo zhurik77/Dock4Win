@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm build && python ../../scripts/third_party_notices.py"
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "MacUniverse IT",
+    "copyright": "Copyright (c) 2026 MacUniverse IT",
+    "homepage": "https://github.com/zhurik77/Dock4Win",
+    "shortDescription": "Dock4Win for Windows — Powered by MacUniverse IT",
+    "category": "Utility",
+    "externalBin": [
+      "binaries/muelle"
+    ],
+    "resources": {
+      "binaries/muelle_hook.dll": "muelle_hook.dll",
+      "../../../LICENSE": "LICENSE",
+      "../../../NOTICE": "NOTICE",
+      "binaries/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    },
+    "windows": {
+      "nsis": {
+        "template": "installer/installer.nsi",
+        "installerHooks": "installer/hooks.nsh",
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Spanish",
+          "French"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "createUpdaterArtifacts": false
+  }
+}
