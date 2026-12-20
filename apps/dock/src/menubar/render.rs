@@ -916,7 +916,7 @@ impl MenuBar {
         let geometry = IslandGeometry::compact(self.triggers_span, look);
         let (compact, compact_height, divider_inset) = match style {
             IslandStyle::Notch => (
-                island_surface(gfx, look, layers, geometry, bar_height)?,
+                island_surface(gfx, layers, geometry, bar_height)?,
                 bar_height,
                 px(7.0),
             ),
@@ -952,7 +952,7 @@ impl MenuBar {
         let c = &gfx.compositor;
         // A merged popup or a transient notice may paint a light material over
         // the original island. Keep the compact row opaque above that layer.
-        if merged && super::notch::active(look) {
+        if merged && style == IslandStyle::Notch {
             let mask = c.CreateMaskBrush()?;
             mask.SetSource(&c.CreateColorBrushWithColor(rgba(0, 0, 0, 255))?)?;
             mask.SetMask(&gfx.island_mask(geometry.width, bar_height, look.scale)?)?;

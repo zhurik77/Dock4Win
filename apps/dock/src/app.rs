@@ -297,6 +297,7 @@ const BREAK_CHECK_MS: u32 = 60_000;
 /// hands the focus on inside a minimize, often before the dock hears of the
 /// minimize, and the window going down must keep its waiting thumbnail.
 const STAND_IN_TIMER: usize = 25;
+const CONFIG_RETRY_TIMER: usize = 26;
 const STAND_IN_DELAY_MS: u32 = 100;
 const DRAG_POLL_MS: u32 = 16;
 

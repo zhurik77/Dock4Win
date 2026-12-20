@@ -5,12 +5,14 @@
  */
 
 import type { ReactNode } from "react";
+import { SettingIcon } from "./visuals";
 
-export type SectionId = "appearance" | "dock" | "windows" | "menubar" | "island" | "search" | "system";
+export type SectionId = "appearance" | "dock" | "mascot" | "windows" | "menubar" | "island" | "search" | "system";
 
 const TILES: Record<SectionId, [string, string]> = {
   appearance: ["#5c5c62", "#1c1c1e"],
   dock: ["#4aa3ff", "#0a6cf0"],
+  mascot: ["#ff9078", "#df3933"],
   windows: ["#b57bff", "#7d3ff0"],
   menubar: ["#ff9f45", "#f0640a"],
   island: ["#ff6b8f", "#e0245e"],
@@ -35,6 +37,7 @@ const GLYPHS: Record<SectionId, ReactNode> = {
       <rect x="14.6" y="10.5" width="3.4" height="3.4" rx="0.9" fill="#fff" />
     </>
   ),
+  mascot: <g transform="translate(2 2)" color="#fff"><SettingIcon name="mascot" size={20} /></g>,
   // Two overlapping windows.
   windows: (
     <>

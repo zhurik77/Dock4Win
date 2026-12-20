@@ -1,4 +1,7 @@
 {
+  "savePending": "Enregistrement…",
+  "saveDone": "Enregistré",
+  "nookMetricsHint": "Activez le moniteur système dans la barre des menus pour afficher le processeur, la mémoire et le réseau. Le mode minimal masque aussi Codex.",
   "advancedSettings": "Options avancées",
   "noSettings": "Aucun réglage trouvé",
   "findSetting": "Rechercher un réglage",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "Confidentialité de la position",
   "weatherAttribution": "Données : Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "Mascotte",
+  "mascotOffHint": "Choisissez un personnage et son comportement. Activez la mascotte pour la voir dans le Dock.",
   "mascotHint": "Réagit aux événements du système et à votre usage de l’IA.",
   "mascotAlwaysVisible": "Mascotte toujours visible",
   "mascotAlwaysVisibleHint": "Vous accompagne sur le Dock et se promène de temps en temps dans la barre de menus quand elle est affichée.",

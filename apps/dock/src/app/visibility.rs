@@ -84,6 +84,13 @@ pub(super) fn remembered_display(remembered: Option<RECT>, monitors: &[RECT]) ->
     remembered.filter(|screen| monitors.contains(screen))
 }
 
+fn keeps_notch_opaque(config: &muelle_config::Config) -> bool {
+    config.ultimate
+        && config.nook
+        && config.menu_bar_island
+        && config.menu_bar_island_style == muelle_config::IslandStyle::Notch
+}
+
 /// Keep live Nook readings at full opacity on every display. The classic
 /// bar still dims when focus follows a window to another display.
 fn menu_bar_dimmed_on(followed: Option<RECT>, display: RECT, nook: bool) -> bool {
@@ -696,7 +703,7 @@ impl App {
             let followed = self
                 .followed_display
                 .filter(|_| bar.mirrors_mut().next().is_some());
-            let nook = self.config.ultimate && self.config.nook;
+            let nook = keeps_notch_opaque(&self.config);
             // An auxiliary bar failure must not strand a hidden dock.
             if let Err(error) = bar
                 .set_dimmed(menu_bar_dimmed_on(followed, monitor.screen, nook))

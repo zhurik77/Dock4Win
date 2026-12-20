@@ -1,4 +1,7 @@
 {
+  "savePending": "جارٍ الحفظ…",
+  "saveDone": "تم الحفظ",
+  "nookMetricsHint": "فعّل مراقب النظام في شريط القوائم لعرض المعالج والذاكرة والشبكة. يخفي الوضع المصغّر Codex أيضًا.",
   "advancedSettings": "إعدادات متقدمة",
   "noSettings": "لا توجد نتائج",
   "findSetting": "البحث في الإعدادات",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "خصوصية الموقع",
   "weatherAttribution": "البيانات: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "التميمة",
+  "mascotOffHint": "اختر الشخصية وسلوكها. فعّل التميمة لتظهر في شريط التطبيقات.",
   "mascotHint": "تتفاعل مع أحداث النظام واستخدامك للذكاء الاصطناعي.",
   "mascotAlwaysVisible": "التميمة ظاهرة دائمًا",
   "mascotAlwaysVisibleHint": "ترافقك على Dock، وتتجول أحيانًا في شريط القوائم عندما يكون ظاهرًا.",

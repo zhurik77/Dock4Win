@@ -57,6 +57,101 @@ static DISPLAYS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Dock's host-backdrop composition surface once the coalesced refresh runs.
 static BACKDROP_HOST_REBUILD: AtomicBool = AtomicBool::new(false);
 
+// Keep the request outside APP. Reentrant Windows calls can deliver another
+// save while APP is borrowed. Always reload the latest complete file.
+thread_local! {
+    static PENDING_CONFIG: std::cell::Cell<Option<ConfigRequest>> = const { std::cell::Cell::new(None) };
+}
+const RETRY_DELAYS: [u32; 5] = [40, 80, 160, 320, 640];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConfigRequest {
+    preview: bool,
+    retries: usize,
+}
+
+impl ConfigRequest {
+    fn next(pending: Option<Self>, notification: Option<bool>) -> Option<Self> {
+        match notification {
+            Some(preview) => Some(Self {
+                preview: preview || pending.is_some_and(|last| last.preview),
+                retries: 0,
+            }),
+            None => pending,
+        }
+    }
+
+    fn retry(self) -> Option<(Self, u32)> {
+        let delay = *RETRY_DELAYS.get(self.retries)?;
+        Some((
+            Self {
+                retries: self.retries + 1,
+                ..self
+            },
+            delay,
+        ))
+    }
+}
+
+fn read_changed_config(path: &std::path::Path) -> Result<muelle_config::Config, &'static str> {
+    muelle_config::load(path)
+        .map_err(|error| match error {
+            muelle_config::ConfigError::Io { .. } => "settings I/O failure",
+            muelle_config::ConfigError::Parse { .. } => "invalid settings file",
+            muelle_config::ConfigError::Serialize(_) => "settings serialization failure",
+        })?
+        .ok_or("missing settings file")
+}
+
+fn try_reload_config(preview: bool) -> Result<(), &'static str> {
+    super::APP.with(|cell| {
+        let mut slot = cell.try_borrow_mut().map_err(|_| "UI busy")?;
+        let app = slot.as_mut().ok_or("UI starting")?;
+        let saved = read_changed_config(&muelle_config::default_path())?;
+        // Once application starts, it can perform side effects. Only retry
+        // failures before this point and leave graphics recovery to the dock.
+        if let Err(error) = app.reload_config(saved) {
+            crate::recovery::graphics_error(&error);
+            muelle_shell::log::line(&format!("settings: apply failed: {error:#}"));
+        } else if preview {
+            app.preview_mascot();
+        }
+        Ok(())
+    })
+}
+
+fn config_changed(hwnd: HWND, notification: Option<bool>) {
+    let pending = PENDING_CONFIG.take();
+    if pending.is_some() {
+        // SAFETY: One-shot retry owned by this UI window.
+        unsafe {
+            let _ = KillTimer(Some(hwnd), super::CONFIG_RETRY_TIMER);
+        }
+    }
+    let Some(request) = ConfigRequest::next(pending, notification) else {
+        return;
+    };
+    let Err(reason) = try_reload_config(request.preview) else {
+        return;
+    };
+    let Some((retry, delay)) = request.retry() else {
+        muelle_shell::log::line(&format!("settings: reload retries exhausted: {reason}"));
+        return;
+    };
+    // SAFETY: Only our window's dedicated timer is armed, with no callback.
+    if unsafe { SetTimer(Some(hwnd), super::CONFIG_RETRY_TIMER, delay, None) } == 0 {
+        muelle_shell::log::line(&format!("settings: retry timer unavailable: {reason}"));
+        return;
+    }
+    PENDING_CONFIG.set(Some(retry));
+    if request.retries == 0 {
+        muelle_shell::log::line(&format!("settings: reload deferred: {reason}"));
+    }
+}
+
+#[cfg(test)]
+mod config_tests;
+
 fn queue_backdrop_refresh(hwnd: HWND) {
     if hwnd.0.is_null() || BACKDROP_PENDING.swap(true, Ordering::Relaxed) {
         return;
@@ -1195,13 +1290,10 @@ pub(super) unsafe extern "system" fn wndproc(
                 SetTimer(Some(hwnd), TASKBAR_TIMER, TASKBAR_DELAY_MS, None);
             }
         }
-        _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("ajustes", |app| {
-            app.reload_config()?;
-            if w.0 == muelle_shell::dock_link::PREVIEW_MASCOT {
-                app.preview_mascot();
-            }
-            Ok(())
-        }),
+        _ if CONFIG_CHANGED.get() == Some(&msg) => {
+            config_changed(hwnd, Some(w.0 == muelle_shell::dock_link::PREVIEW_MASCOT));
+        }
+        WM_TIMER if w.0 == super::CONFIG_RETRY_TIMER => config_changed(hwnd, None),
         APP_BADGES_CHANGED => with_app("insignias de Windows", App::app_badges_changed),
         crate::overlays::OVERLAYS_CHANGED => {
             with_app("insignias de apps", |app| {

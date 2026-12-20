@@ -216,10 +216,11 @@ pub async fn import_settings(text: String) -> Result<muelle_config::Config, Stri
             std::fs::copy(&path, path.with_extension("json.before-import"))
                 .map_err(|_| "backup".to_owned())?;
         }
-        let config = muelle_config::update_preferences(&path, patch).map_err(|error| {
-            muelle_shell::log::line(&format!("importar ajustes: {error}"));
-            "invalid".to_owned()
-        })?;
+        let config =
+            muelle_config::update_preferences_from_settings(&path, patch).map_err(|error| {
+                muelle_shell::log::line(&format!("importar ajustes: {error}"));
+                "invalid".to_owned()
+            })?;
         muelle_shell::dock_link::notify_config_changed();
         Ok(config)
     })

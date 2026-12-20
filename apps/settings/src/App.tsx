@@ -104,10 +104,27 @@ export function App() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    // On first open WebView2 sends key events to the document body, outside the React root.
+    const findSetting = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.code !== "KeyF" || event.altKey || event.shiftKey ||
+          event.defaultPrevented || event.isComposing || !filterRef.current) return;
+      event.preventDefault();
+      filterRef.current.select();
+    };
+    window.addEventListener("keydown", findSetting);
+    return () => window.removeEventListener("keydown", findSetting);
+  }, []);
+  useEffect(() => {
     if (destination && bodyRef.current) revealSetting(bodyRef.current, destination.label);
   }, [destination]);
   const [weatherTarget, setWeatherTarget] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  useEffect(() => {
+    if (saveState !== "saved") return;
+    const hide = window.setTimeout(() => setSaveState("idle"), 2200);
+    return () => window.clearTimeout(hide);
+  }, [saveState]);
   const [version, setVersion] = useState("");
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: "checking" });
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -140,14 +157,25 @@ export function App() {
         pending.current = null;
         const previewMascot = pendingMascotPreview.current;
         pendingMascotPreview.current = false;
+        setSaveState("saving");
+        setFailed(null);
         try {
-          await saveConfig(latest, previewMascot);
-          setFailed(null);
+          const saved = await saveConfig(latest, previewMascot);
+          // Read back normalized preferences only for this write. A subsequent
+          // slider event may already have moved the same control again.
+          const newer = pending.current;
+          if (saved) {
+            const confirmed = Object.fromEntries(Object.entries(saved).filter(([key]) =>
+              Object.hasOwn(latest, key) && (!newer || !Object.hasOwn(newer, key))));
+            setConfig((current) => current && { ...current, ...confirmed });
+          }
+          if (!newer) setSaveState("saved");
           return true;
         } catch (error) {
           const newerMascotChoice = pending.current && "mascotCharacter" in pending.current;
           pending.current = Object.assign({}, latest, pending.current);
           if (!newerMascotChoice) pendingMascotPreview.current ||= previewMascot;
+          setSaveState("idle");
           setFailed(String(error));
           return false;
         }
@@ -270,6 +298,7 @@ export function App() {
   // Shows the change at once and saves the latest value shortly after, so a
   // slider drag does not write the file on every pixel.
   const update = useCallback((patch: Partial<Config>, previewMascot = false) => {
+    setSaveState("saving");
     setConfig((current) => {
       if (!current) return current;
       const next = { ...current, ...patch };
@@ -321,8 +350,9 @@ export function App() {
   // imported a moment later.
   const runImport = useCallback(() => {
     void flushSettings()
-      .then(() => importSettings(importText))
+      .then((ok) => ok ? importSettings(importText) : null)
       .then((imported) => {
+        if (!imported) return;
         setConfig(imported);
         setSnapshot(null);
         setImportText("");
@@ -439,7 +469,8 @@ export function App() {
       setPanelFailed(true);
     }
   };
-  const nookOn = !!(config.ultimate && config.nook && config.menuBar && (config.menuBarIsland ?? true));
+  const nookOn = !!(config.ultimate && config.nook && config.menuBar && (config.menuBarIsland ?? true)
+    && (config.menuBarIslandStyle ?? "notch") === "notch");
   const configureNook = () => nookOn ? openPanel("nook") : setSection("island");
   const openMission = () => {
     setMissionLaunch("opening");
@@ -447,8 +478,7 @@ export function App() {
   };
   const shortcuts = config.ultimateShortcuts ?? true;
   const missionShortcut = config.missionShortcut ?? true;
-  // The idle Ultimate notch is always centered. Position, player style and
-  // visual treatments only apply when media or AI can occupy the island.
+  // An idle interactive notch can move, but player styles require media or AI.
   const islandShown = islandAvailable && (config.menuBarMusic || config.aiUsage) && (config.menuBarIsland ?? true);
   // Unless one was chosen, each style keeps its own place.
   const islandPosition = config.menuBarIslandPosition && config.menuBarIslandPosition !== "auto"
@@ -496,13 +526,7 @@ export function App() {
   const showBanner = waiting !== null && !bannerDismissed;
 
   return (
-    <div className="window" lang={language} dir={language === "ar" || language === "fa" ? "rtl" : "ltr"}
-      onKeyDown={(event) => {
-        if (event.ctrlKey && event.code === "KeyF" && !event.altKey && !event.shiftKey && !event.defaultPrevented) {
-          event.preventDefault();
-          filterRef.current?.select();
-        }
-      }}>
+    <div className="window" lang={language} dir={language === "ar" || language === "fa" ? "rtl" : "ltr"}>
       <div className="traffic">
         <button
           type="button"
@@ -586,6 +610,20 @@ export function App() {
       <main className="content">
         <header className="content-title" data-tauri-drag-region>
           <span>{sectionTitle(t, section)}</span>
+          <div className="save-feedback">
+            {failed ? (
+              <span role="alert" title={t.saveError}>
+                <span className="sr-only">{t.saveError}</span>
+                {pending.current
+                  ? <button type="button" onClick={() => void flushSettings()}>{t.saveRetry}</button>
+                  : <button type="button" onClick={() => bodyRef.current?.querySelector(".error")?.scrollIntoView()}>{t.saveErrorDetails}</button>}
+              </span>
+            ) : (
+              <span role="status" aria-atomic="true" data-state={saveState}>
+                {saveState === "saving" ? t.savePending : saveState === "saved" ? t.saveDone : ""}
+              </span>
+            )}
+          </div>
           <ProductMark />
         </header>
         {showBanner && waiting ? (
@@ -904,46 +942,6 @@ export function App() {
                     onChange={(dockShimmer) => update({ dockShimmer })}
                   />
                 </Row>
-                <Row icon={<SettingIcon name="mascot" />} label={t.mascot} hint={t.mascotHint}>
-                  <Toggle
-                    label={t.mascot}
-                    checked={config.mascot}
-                    onChange={(mascot) => update({ mascot })}
-                  />
-                </Row>
-                <SubRow label={t.mascotCharacter} stacked open={config.mascot}>
-                  <VisualChoices<MascotCharacter>
-                    label={t.mascotCharacter}
-                    hideLabel
-                    columns={4}
-                    value={config.mascotCharacter ?? "santa"}
-                    options={[
-                      { value: "santa", label: t.mascotSanta, preview: <MascotPreview character="santa" enabled={animations && config.mascot} /> },
-                      { value: "crab", label: t.mascotCrab, preview: <MascotPreview character="crab" enabled={animations && config.mascot} /> },
-                      { value: "cat", label: t.mascotCat, preview: <MascotPreview character="cat" enabled={animations && config.mascot} /> },
-                      { value: "fox", label: t.mascotFox, preview: <MascotPreview character="fox" enabled={animations && config.mascot} /> },
-                      { value: "capybara", label: t.mascotCapybara, preview: <MascotPreview character="capybara" enabled={animations && config.mascot} /> },
-                      { value: "mochi", label: t.mascotMochi, preview: <MascotPreview character="mochi" enabled={animations && config.mascot} /> },
-                      { value: "girl", label: t.mascotGirl, preview: <MascotPreview character="girl" enabled={animations && config.mascot} /> },
-                    ]}
-                    onChange={(mascotCharacter) => update({ mascotCharacter }, true)}
-                    onReselect={(mascotCharacter) => update({ mascotCharacter }, true)}
-                  />
-                </SubRow>
-                <SubRow label={t.mascotAlwaysVisible} hint={t.mascotAlwaysVisibleHint} open={config.mascot}>
-                  <Toggle
-                    label={t.mascotAlwaysVisible}
-                    checked={config.mascotAlwaysVisible ?? true}
-                    onChange={(mascotAlwaysVisible) => update({ mascotAlwaysVisible })}
-                  />
-                </SubRow>
-                <SubRow label={t.mascotBreak} hint={t.mascotBreakHint} open={config.mascot}>
-                  <Toggle
-                    label={t.mascotBreak}
-                    checked={config.mascotBreakReminder ?? false}
-                    onChange={(mascotBreakReminder) => update({ mascotBreakReminder })}
-                  />
-                </SubRow>
                 <Row icon={<SettingIcon name="indicators" />} label={t.showIndicators}>
                   <Toggle
                     label={t.showIndicators}
@@ -1027,6 +1025,45 @@ export function App() {
                       {t.shortcutsFolderChoose}
                     </button>
                   </div>
+                </Row>
+              </Card>
+            </>
+          ) : section === "mascot" ? (
+            <>
+              <Card>
+                <Row icon={<SettingIcon name="mascot" />} label={t.mascot}
+                  hint={config.mascot ? t.mascotHint : t.mascotOffHint}>
+                  <Toggle label={t.mascot} checked={config.mascot} onChange={(mascot) => update({ mascot })} />
+                </Row>
+              </Card>
+              <section className="card mascot-gallery">
+                <VisualChoices<MascotCharacter>
+                  label={t.mascotCharacter}
+                  columns={4}
+                  value={config.mascotCharacter ?? "santa"}
+                  options={([
+                    ["santa", t.mascotSanta], ["crab", t.mascotCrab], ["cat", t.mascotCat],
+                    ["fox", t.mascotFox], ["capybara", t.mascotCapybara],
+                    ["mochi", t.mascotMochi], ["girl", t.mascotGirl],
+                  ] as const).map(([value, label]) => ({
+                    value, label,
+                    preview: <MascotPreview character={value}
+                      enabled={animations && value === (config.mascotCharacter ?? "santa")} />,
+                  }))}
+                  onChange={(mascotCharacter) => update({ mascotCharacter }, config.mascot)}
+                  onReselect={config.mascot ? (mascotCharacter) => update({ mascotCharacter }, true) : undefined}
+                />
+              </section>
+              <Card title={t.groupBehavior}>
+                <Row label={t.mascotAlwaysVisible} hint={t.mascotAlwaysVisibleHint}>
+                  <Toggle label={t.mascotAlwaysVisible}
+                    checked={config.mascotAlwaysVisible ?? true}
+                    onChange={(mascotAlwaysVisible) => update({ mascotAlwaysVisible })} />
+                </Row>
+                <Row label={t.mascotBreak} hint={t.mascotBreakHint}>
+                  <Toggle label={t.mascotBreak}
+                    checked={config.mascotBreakReminder ?? false}
+                    onChange={(mascotBreakReminder) => update({ mascotBreakReminder })} />
                 </Row>
               </Card>
             </>
@@ -1136,7 +1173,7 @@ export function App() {
                     <FeatureTile key="displays" label={t.menuBarAllDisplays} hint={t.menuBarAllDisplaysHint} preview={<DisplaysTilePreview />} checked={config.menuBarAllDisplays ?? true} onChange={(menuBarAllDisplays) => update({ menuBarAllDisplays })} />
                   </FeatureTiles>
                 </SubRow>
-                <SubRow label={t.menuBarDimInactive} hint={t.menuBarDimInactiveHint} open={config.menuBar && (config.menuBarAllDisplays ?? true)}>
+                <SubRow label={t.menuBarDimInactive} hint={t.menuBarDimInactiveHint} open={!nookOn && config.menuBar && (config.menuBarAllDisplays ?? true)}>
                   <Toggle
                     label={t.menuBarDimInactive}
                     checked={config.menuBarDimInactive ?? false}
@@ -1308,9 +1345,9 @@ export function App() {
               {config.ultimate && <Card>
                 <Row label={t.nook} hint={t.nookHint}>
                   <Toggle label={t.nook} checked={nookOn}
-                    onChange={(nook) => update(nook ? { nook, menuBar: true, menuBarIsland: true } : { nook })} />
+                    onChange={(nook) => update(nook ? { nook, menuBar: true, menuBarIsland: true, menuBarIslandStyle: "notch" } : { nook })} />
                 </Row>
-                {nookOn && config.menuBarSystemMonitor && <Row label={t.nookStyle} stacked>
+                {nookOn && <Row label={t.nookStyle} hint={t.nookMetricsHint} stacked>
                   <Segmented<NookStyle> label={t.nookStyle} value={config.nookStyle ?? "full"}
                     options={[
                       { value: "full", label: t.nookFull },
@@ -1337,7 +1374,7 @@ export function App() {
                   <Toggle label={t.islandHoverExpand} checked={config.menuBarIslandHoverExpand ?? false}
                     onChange={(menuBarIslandHoverExpand) => update({ menuBarIslandHoverExpand })} />
                 </SubRow>
-                <SubRow label={t.islandPosition} open={islandShown}>
+                <SubRow label={t.islandPosition} open={islandShown || nookOn}>
                   <Segmented<IslandPosition>
                     label={t.islandPosition}
                     value={islandPosition}
@@ -1640,13 +1677,12 @@ export function App() {
             </>
           )}
           {failed ? (
-            <div className="error" role="alert">
+            <div className="error">
               <p>{t.saveError}</p>
               <details>
                 <summary>{t.saveErrorDetails}</summary>
                 <pre>{failed}</pre>
               </details>
-              {pending.current ? <button type="button" className="push" onClick={() => void flushSettings()}>{t.saveRetry}</button> : null}
             </div>
           ) : null}
         </div>
@@ -1750,6 +1786,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.appearance;
     case "dock":
       return t.dock;
+    case "mascot":
+      return t.mascot;
     case "windows":
       return t.windows;
     case "menubar":

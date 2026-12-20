@@ -3,6 +3,26 @@ use super::super::{ASSETS_READY, App, HOVER_OMEGA, Press, PreviewOrder};
 use crate::{assets::Visuals, gfx::Gfx, thumbnails::Thumbnails};
 use anyhow::Result;
 use muelle_config::Config;
+
+#[test]
+fn only_the_visible_unified_notch_overrides_inactive_display_dimming() {
+    let active = Config {
+        ultimate: true,
+        nook: true,
+        menu_bar_island: true,
+        menu_bar_island_style: muelle_config::IslandStyle::Notch,
+        ..Config::default()
+    };
+    assert!(super::keeps_notch_opaque(&active));
+    assert!(!super::keeps_notch_opaque(&Config {
+        menu_bar_island_style: muelle_config::IslandStyle::Bubble,
+        ..active.clone()
+    }));
+    assert!(!super::keeps_notch_opaque(&Config {
+        menu_bar_island: false,
+        ..active
+    }));
+}
 use muelle_core::{attention::Attention, roster::Roster, spring::Spring};
 use muelle_shell::{power, tracker::WindowTracker};
 use std::{collections::HashMap, time::Instant};

@@ -34,7 +34,7 @@ pub(crate) struct BarLayers {
 }
 
 impl BarLayers {
-    /// Keep the host sample attached across clock, meter and popup updates.
+    /// Keep the strip attached across clock, meter and popup updates.
     /// Only the strip's own size is relevant. The expanded popup may extend
     /// below it and the compositor animates both through the same parent.
     pub(crate) fn present(
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     #[ignore = "Native composition regression; private dispatcher, no visible windows"]
-    fn bar_content_updates_keep_the_host_sample_until_geometry_or_material_changes() -> Result<()> {
+    fn bar_content_updates_keep_one_flat_fill_until_geometry_or_material_changes() -> Result<()> {
         // SAFETY: a private compositor and dispatcher are created on this test thread.
         let _queue = unsafe {
             CreateDispatcherQueueController(DispatcherQueueOptions {
@@ -105,20 +105,21 @@ mod tests {
         let mut layers = BarLayers::default();
         let draw = |layers: &mut BarLayers, theme: Theme, width: f32| -> Result<_> {
             let content = gfx.compositor.CreateContainerVisual()?;
-            layers.present(&gfx, &surface, theme, v2(width, 32.), &content)?;
+            layers.present(&gfx, &surface, theme, v2(width, 35.), &content)?;
             assert_eq!(surface.Children()?.Count()?, 2);
             assert_eq!(layers.foreground()?, content);
             let base = layers
                 .base
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("menu background missing"))?;
+            assert_eq!(base.visual.Children()?.Count()?, 1);
             Ok(base.visual.clone())
         };
         let first = draw(&mut layers, theme, 3840.)?;
         for _ in 0..32 {
             assert_eq!(draw(&mut layers, theme, 3840.)?, first);
         }
-        assert_eq!(gfx.refresh_backdrops(&surface)?, 1);
+        assert_eq!(gfx.refresh_backdrops(&surface)?, 0);
         assert_eq!(draw(&mut layers, theme, 3840.)?, first);
         let resized = draw(&mut layers, theme, 1920.)?;
         assert_ne!(resized, first);

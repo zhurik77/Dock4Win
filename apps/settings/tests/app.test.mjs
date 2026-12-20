@@ -177,6 +177,7 @@ function fixture(section = "menubar", config = {}, save = async () => { }, galle
     calls, timers, render, module: (name) => load(path.join(source, name)), themes: nativeWindow.themes, wallpaperCalls, wallpaperPreviews, slideshowCalls, clockPicks, mascotPreviews, iconPicks, weatherCalls,
     external(patch) { Object.assign(loaded, patch); },
     async focus() { listeners.get("focus")?.(); await settle(); },
+    shortcut(event) { listeners.get("keydown")?.(event); },
     async weatherTarget() { settingsTarget = "weather"; nativeEvents.get("settings-navigation")?.(); await settle(); },
     async emitNative(event, payload) { nativeEvents.get(event)?.({ payload }); await settle(); },
     async mount() { render(); const cleanup = effects.map((effect) => effect()); await settle(); return () => cleanup.forEach((fn) => fn?.()); },
@@ -272,6 +273,22 @@ test("Ultimate can be used without registering switcher shortcuts", async () => 
   assert.equal(view.calls.at(-1).ultimateShortcuts, false);
 });
 
+test("Ctrl+F reaches the search field before the first click and releases its listener", async () => {
+  const view = fixture("dock");
+  const unmount = await view.mount();
+  const node = [...elements(view.render())].find(item => item.props.type === "search");
+  let selected = 0, prevented = 0;
+  node.props.ref.current = { select() { selected += 1; } };
+  const shortcut = { ctrlKey: true, code: "KeyF", preventDefault() { prevented += 1; } };
+  view.shortcut(shortcut);
+  assert.equal(selected, 1);
+  view.shortcut({ ...shortcut, shiftKey: true });
+  view.shortcut({ ...shortcut, defaultPrevented: true });
+  unmount();
+  view.shortcut(shortcut);
+  assert.deepEqual([selected, prevented], [1, 1]);
+});
+
 test("settings search finds translated controls and opens their section without writing preferences", () => {
   for (const [language, t] of Object.entries(texts)) {
     const view = fixture("dock", { language, ultimate: true, nook: true, menuBar: true, menuBarMusic: false, aiUsage: false });
@@ -280,7 +297,8 @@ test("settings search finds translated controls and opens their section without 
     const sections = () => nodes().filter(node => node.props.onSelect).map(node => node.props.section);
     assert.ok(t.findSetting && t.noSettings && t.advancedSettings, language);
     assert.equal(search().props["aria-label"], t.findSetting);
-    assert.equal(sections().length, 7);
+    assert.equal(sections().length, 8);
+    assert.deepEqual(sections().slice(0, 2), ["dock", "mascot"]);
     view.input(t.findSetting, "  " + t.islandHoverExpand.toUpperCase() + "  ");
     assert.deepEqual(sections(), ["island"]);
     search().props.onKeyDown({ key: "Enter", preventDefault() {} });
@@ -291,7 +309,11 @@ test("settings search finds translated controls and opens their section without 
     view.input(t.findSetting, "#no such result");
     assert.ok(nodes().some(node => node.props.children === t.noSettings));
     search().props.onKeyDown({ key: "Escape", preventDefault() {} });
-    assert.equal(sections().length, 7);
+    assert.equal(sections().length, 8);
+    view.input(t.findSetting, t.mascotCapybara);
+    assert.ok(sections().includes("mascot"));
+    nodes().find(node => node.props.section === "mascot").props.onSelect();
+    assert.equal(view.body().key, "mascot");
     assert.deepEqual(view.calls, []);
   }
 });
@@ -470,7 +492,7 @@ test("enabling the interactive notch restores the bar in one patch, and opens on
   assert.ok(t.nook && t.nookStyle && t.nookSettings);
   view.change(t.nook, true);
   await view.advance(40);
-  assert.deepEqual(view.calls, [{ nook: true, menuBar: true, menuBarIsland: true }]);
+  assert.deepEqual(view.calls, [{ nook: true, menuBar: true, menuBarIsland: true, menuBarIslandStyle: "notch" }]);
   assert.equal(panels.length, 0);
   for (const style of ["compact", "minimal", "full"]) {
     view.change(t.nookStyle, style);
@@ -498,7 +520,7 @@ test("opening the notch waits for pending changes and retries a failed write fir
   view.change(t.nookStyle, "compact");
   view.button(t.nookSettings);
   await settle();
-  const patch = { nook: true, menuBar: true, menuBarIsland: true, nookStyle: "compact" };
+  const patch = { nook: true, menuBar: true, menuBarIsland: true, menuBarIslandStyle: "notch", nookStyle: "compact" };
   assert.deepEqual(actions, [patch]);
   assert.ok(renderToStaticMarkup(view.body()).includes(t.saveError));
   view.button(t.nookSettings);
@@ -518,7 +540,8 @@ test("the notch respects monitoring opt-out and Appearance offers configuration 
   view.change(t.nook, true);
   await view.advance(40);
   const html = renderToStaticMarkup(view.body());
-  assert.ok(!html.includes(t.nookStyle));
+  assert.ok(html.includes(t.nookStyle));
+  assert.equal([...elements(view.body())].find(node => node.props.label === t.islandPosition && "open" in node.props).props.open, true);
   assert.ok(!html.includes(t.idleNotch));
   assert.ok(!("menuBarSystemMonitor" in view.calls.at(-1)));
   assert.ok(!renderToStaticMarkup(fixture("island", { ...config, ultimate: false }).body()).includes(t.nook));
@@ -529,18 +552,20 @@ test("media controls coexist with the interactive notch and keep a separate styl
   const view = fixture("island", {
     ultimate: true, nook: true, menuBarMusic: true, menuBarSystemMonitor: true,
   });
+  view.change(t.nookStyle, "minimal");
   view.change(t.islandStyle, "bubble");
+  assert.ok(!renderToStaticMarkup(view.body()).includes(t.nookSettings));
   view.change(t.islandPosition, "left");
   view.change(t.islandHoverExpand, true);
   view.change(t.musicVisualizer, true);
   view.change(t.menuBarIslandCoverTint, true);
-  view.change(t.nookStyle, "minimal");
   await view.advance(40);
   assert.deepEqual(view.calls, [{
     menuBarIslandStyle: "bubble", menuBarIslandPosition: "left", menuBarIslandHoverExpand: true,
     menuBarMusicVisualizer: true, menuBarIslandCoverTint: true, nookStyle: "minimal",
   }]);
   const menu = fixture("menubar", { ultimate: true, nook: true, menuBarSystemMonitor: true });
+  assert.equal([...elements(menu.body())].find(node => node.props.label === t.menuBarDimInactive && "open" in node.props)?.props.open ?? false, false);
   menu.change(t.menuBarSystemMonitor, false);
   await menu.advance(40);
   assert.deepEqual(menu.calls, [{ menuBarSystemMonitor: false }]);
@@ -625,7 +650,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { appearance: "themeHint", dock: "size", windows: "genie", menubar: "menuBarShow", island: "islandShow", search: "searchEnabledHint", system: "autostart" };
+  const markers = { appearance: "themeHint", dock: "size", mascot: "mascotCharacter", windows: "genie", menubar: "menuBarShow", island: "islandShow", search: "searchEnabledHint", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });
@@ -1370,18 +1395,27 @@ test("reset selects the new intelligent default without changing pinned apps", a
   } finally { unmount(); }
 });
 
-test("Santa is the default mascot, all saved choices stay available, and the picker follows visibility", async () => {
+test("the mascot page keeps seven characters selectable without turning on the companion", async () => {
   const picker = (view) => [...elements(view.body())].find((node) =>
     node.props.label === texts.en.mascotCharacter && "value" in node.props);
-  const off = fixture("dock", { mascot: false, mascotCharacter: undefined });
+  const off = fixture("mascot", { mascot: false, mascotCharacter: undefined });
   const unmountOff = await off.mount();
   try {
-    // Folded away (inert) while the mascot is off.
-    const folded = [...elements(off.body())].find((node) =>
-      node.props.label === texts.en.mascotCharacter && "open" in node.props);
-    assert.equal(folded.props.open, false);
+    const gallery = renderToStaticMarkup(off.body());
+    assert.equal((gallery.match(/type="radio"/g) ?? []).length, 7);
+    assert.ok(gallery.includes(texts.en.mascotOffHint));
+    assert.equal(picker(off).props.value, "santa");
+    off.change(texts.en.mascotCharacter, "fox");
+    await off.advance(40);
+    assert.equal(picker(off).props.value, "fox");
+    assert.deepEqual(off.calls, [{ mascotCharacter: "fox" }]);
+    assert.deepEqual(off.mascotPreviews, [false]);
+    off.change(texts.en.mascot, true);
+    await off.advance(40);
+    assert.equal(picker(off).props.value, "fox");
+    assert.deepEqual(off.calls.at(-1), { mascot: true });
   } finally { unmountOff(); }
-  const view = fixture("dock", { mascot: true, mascotCharacter: undefined });
+  const view = fixture("mascot", { mascot: true, mascotCharacter: undefined });
   const unmount = await view.mount();
   try {
     assert.equal(picker(view).props.columns, 4);
@@ -1405,7 +1439,7 @@ test("Santa is the default mascot, all saved choices stay available, and the pic
 });
 
 test("mascot selections and reselects request one preview of the latest choice only", async () => {
-  const view = fixture("dock", { mascot: true, mascotCharacter: "crab" });
+  const view = fixture("mascot", { mascot: true, mascotCharacter: "crab" });
   const unmount = await view.mount();
   try {
     assert.deepEqual(view.mascotPreviews, [], "opening Settings must not play a preview");
@@ -1427,7 +1461,7 @@ test("mascot selections and reselects request one preview of the latest choice o
 
 test("a failed mascot save retries its preview with the newer selected character", async () => {
   let fail = true;
-  const view = fixture("dock", { mascot: true, mascotCharacter: "crab" }, async () => {
+  const view = fixture("mascot", { mascot: true, mascotCharacter: "crab" }, async () => {
     if (fail) throw new Error("fixture write failure");
   });
   const unmount = await view.mount();
@@ -1455,6 +1489,27 @@ test("menu bar visibility is one choice of three, like the dock's", async () => 
     await settle();
     assert.deepEqual(view.calls, [{ menuBarAutoHide: true, menuBarSmartHide: false }]);
   } finally { unmount(); }
+});
+
+test("the header reports a write, ignores a stale slider reply and reflects the final saved value", async () => {
+  let first;
+  const view = fixture("dock", {}, () => view.calls.length === 1
+    ? new Promise(resolve => { first = resolve; }) : Promise.resolve({ iconSize: 64 }));
+  const t = texts.en;
+  const header = () => renderToStaticMarkup([...elements(view.render())].find(node => node.type === "header"));
+  const size = () => [...elements(view.body())].find(node => node.props.label === t.size && "value" in node.props).props.value;
+  view.change(t.size, 52);
+  assert.ok(t.savePending && header().includes(t.savePending));
+  await view.advance(35);
+  view.change(t.size, 65);
+  first({ iconSize: 52 });
+  await settle();
+  assert.equal(size(), 65);
+  assert.ok(header().includes(t.savePending));
+  await view.advance(35);
+  assert.equal(size(), 64);
+  assert.ok(header().includes(t.saveDone));
+  assert.ok(header().includes('role="status"'));
 });
 
 test("continuous slider movement reaches the Dock before dragging stops", async () => {
@@ -1485,6 +1540,8 @@ test("failed writes remain retryable and prevent closing until saved", async () 
     assert.equal(view.calls.length, 2);
     assert.ok(renderToStaticMarkup(view.body()).includes(texts.en.saveError));
     assert.ok(renderToStaticMarkup(view.body()).includes("disk busy"));
+    const header = renderToStaticMarkup([...elements(view.render())].find(node => node.type === "header"));
+    assert.ok(header.includes('role="alert"') && header.includes(texts.en.saveRetry));
     assert.ok(renderToStaticMarkup(view.body()).includes("<details>"), "technical details stay collapsed");
     fail = false;
     view.button(texts.en.saveRetry);

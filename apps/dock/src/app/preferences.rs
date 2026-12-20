@@ -164,14 +164,11 @@ pub(super) fn hide_fixed_item(path: &std::path::Path, role: Role) -> Result<Conf
 }
 
 impl App {
-    /// The settings app saved a change: read it and apply what differs.
-    pub(super) fn reload_config(&mut self) -> Result<()> {
+    /// Only close transient UI after a complete saved snapshot is available.
+    pub(super) fn reload_config(&mut self, saved: Config) -> Result<()> {
         self.close_preview();
         self.close_group_view();
         self.close_folder_stack();
-        let Ok(Some(saved)) = muelle_config::load(&muelle_config::default_path()) else {
-            return Ok(());
-        };
         self.apply_saved_config(saved)
     }
 

@@ -318,6 +318,44 @@ input:focus-visible {
 /* Leave the entire title bar available to drag the native window. */
 .content-title > * { pointer-events: none; }
 
+.save-feedback {
+  min-width: 0;
+  flex: 1;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: end;
+}
+
+.save-feedback > span, .save-feedback button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.save-feedback [data-state="saved"]::before {
+  content: "✓";
+  color: light-dark(#14723b, #5ed793);
+  margin-inline-end: 4px;
+}
+
+.save-feedback button {
+  margin-inline-start: auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #fa493e 12%, transparent);
+  color: light-dark(#97231d, #ffada8);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.save-feedback button::before { content: "⚠"; margin-inline-end: 5px; }
+.save-feedback button:focus-visible { outline-offset: -2px; }
+
 .product-mark {
   display: flex;
   align-items: center;
@@ -1215,6 +1253,25 @@ input:focus-visible {
 
 .preview-screen-island {
   height: 104px;
+}
+
+.mascot-gallery .visual-choice { cursor: pointer; }
+.mascot-gallery .visual-choice-label { padding-inline: 2px; }
+.mascot-gallery .visual-choice-body { gap: 9px; }
+.mascot-gallery .visual-check {
+  top: auto;
+  right: auto;
+  inset-inline-end: 4px;
+  bottom: calc(100% + 13px);
+  transform: none;
+  box-shadow: 0 0 0 1px white;
+}
+
+/* Preserve enough room for each character's animations on compact screens. */
+@media (max-width: 760px) {
+  .mascot-gallery .visual-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
 }
 
 /* The mascot on the rim of a small dock, at the same cell size for both. */

@@ -186,6 +186,12 @@ fn native_notch_owns_one_opaque_row_with_or_without_music() -> anyhow::Result<()
                 let area = bar.triggers_span;
                 assert!(area.width() > 420. * scale);
                 assert!(!IslandGeometry::compact(area, &look).light);
+                let mut standalone = look.clone();
+                standalone.widgets.nook = false;
+                standalone.widgets.island_style = muelle_config::IslandStyle::Notch;
+                assert!(!IslandGeometry::compact(area, &standalone).light);
+                standalone.widgets.island_style = muelle_config::IslandStyle::Bubble;
+                assert_eq!(IslandGeometry::compact(area, &standalone).light, light);
                 assert!(bar.codex_span.width() > 0. && bar.codex_span.right <= area.right);
                 let mut zones = bar.zones.iter().filter(|z| z.2 == Action::Ultimate("nook"));
                 let zone = zones.next().context("one shared hit area")?;

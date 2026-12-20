@@ -1,4 +1,7 @@
 {
+  "savePending": "正在保存…",
+  "saveDone": "已保存",
+  "nookMetricsHint": "在菜单栏中开启系统监视器以显示 CPU、内存和网络。极简模式也会隐藏 Codex。",
   "advancedSettings": "高级设置",
   "noSettings": "未找到匹配的设置",
   "findSetting": "搜索设置",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "位置隐私",
   "weatherAttribution": "数据：Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "吉祥物",
+  "mascotOffHint": "选择角色并设置其行为。开启吉祥物后，它就会出现在程序坞中。",
   "mascotHint": "响应系统事件和 AI 使用情况。",
   "mascotAlwaysVisible": "吉祥物始终可见",
   "mascotAlwaysVisibleHint": "在程序坞上陪伴你，菜单栏显示时还会不时到菜单栏里散步。",

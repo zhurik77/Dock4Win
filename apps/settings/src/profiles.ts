@@ -18,7 +18,7 @@ const shared = {
   ultimate: true, menuBarIsland: true, menuBarIslandStyle: "notch",
   menuBarIslandPosition: "center", menuBarNotifications: true,
   menuBarMusic: false, menuBarLocalMusic: false,
-  aiUsage: false, mascot: false, dockClock: false, weather: false,
+  aiUsage: false, dockClock: false, weather: false,
 } as const satisfies Partial<Config>;
 
 const profiles = {

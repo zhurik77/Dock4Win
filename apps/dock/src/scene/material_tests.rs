@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn menu_strip_has_one_flat_high_contrast_tint_on_every_desktop() {
+    for material in Material::ALL {
+        for glass in Glass::ALL {
+            for light in [false, true] {
+                let bar = Theme::for_bar(Look {
+                    material,
+                    glass,
+                    light,
+                });
+                assert_eq!(bar.tint.A, 255);
+                assert!(!bar.glass.has_backdrop() && !bar.lens);
+                let channels = [bar.tint.R, bar.tint.G, bar.tint.B];
+                assert!(channels.into_iter().all(|c| if light {
+                    c >= 220
+                } else {
+                    (24..=56).contains(&c)
+                }));
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "Private compositor, no visible window or preference changes"]
 fn dock_shimmer_waits_for_preferences_and_stops_when_hidden_or_disabled() -> Result<()> {
     use muelle_core::layout::{Metrics, layout};
@@ -61,7 +84,7 @@ fn opaque_bar_drops_the_hidden_host_sample_and_lens() {
         assert_eq!(matched.tint, rgba(9, 14, 21, 255));
         assert!(!matched.lens);
         assert!(!matched.glass.has_backdrop());
-        assert!(bar.glass.has_backdrop());
+        assert!(!bar.glass.has_backdrop());
     }
 }
 
@@ -211,10 +234,10 @@ fn frosted_keeps_the_backdrop_visible_and_its_text_panels_denser() {
         };
         let dock = Theme::new(look);
         let bar = Theme::for_bar(look);
-        // The icon surface retains at least 40% of its backdrop. The text
-        // strip can be denser, but must still retain at least a quarter.
+        // The icon surface retains at least 40% of its backdrop. The narrow
+        // text strip keeps a uniform base for contrast.
         assert!(255 - u16::from(dock.tint.A) >= 102);
-        assert!(255 - u16::from(bar.tint.A) >= 64);
+        assert_eq!(bar.tint.A, 255);
         assert!(dock.panel_tint.A > dock.tint.A);
         assert_eq!(dock.light, light);
     }
@@ -270,7 +293,7 @@ fn solid_fallback_is_opaque_while_translucent_preserves_explicit_themes_without_
             assert_eq!(bar_alpha.tint, bar_blur.tint);
             assert!(dock_alpha.tint.A < 255);
             assert!(dock_alpha.panel_tint.A < 255);
-            assert!(bar_alpha.tint.A < 255);
+            assert_eq!(bar_alpha.tint.A, 255);
         }
     }
 }
@@ -317,11 +340,7 @@ fn glass_materials_build_bounded_backdrop_layers_only_when_windows_allows_them()
                 };
                 let backdrop = glass.has_backdrop();
                 let translucent = glass.is_translucent();
-                for theme in [
-                    Theme::new(look),
-                    Theme::for_bar(look),
-                    Theme::for_popup_look(look),
-                ] {
+                for theme in [Theme::new(look), Theme::for_popup_look(look)] {
                     let fills = theme.fills(&gfx)?;
                     let backdrops = fills
                         .iter()
@@ -419,7 +438,7 @@ fn liquid_glass_has_a_quieter_centre_and_readable_panels_in_both_palettes() {
         assert!(liquid.rim[3] > frosted.rim[3]);
         assert!(liquid.panel_tint.A < frosted.panel_tint.A);
         assert_eq!(liquid.shadow, standard.shadow);
-        assert!(liquid.lens && Theme::for_bar(look).lens);
+        assert!(liquid.lens && !Theme::for_bar(look).lens);
         assert!(!frosted.lens);
 
         let coating = lens_coating_stops(light);

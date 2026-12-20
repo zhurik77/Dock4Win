@@ -131,7 +131,8 @@ fn a_busy_writer_keeps_the_last_complete_configuration() -> Result<(), ConfigErr
     let path = scratch("write-contention");
     let original = Config::default();
     save(&path, &original)?;
-    let _writer = lock_for_write(&path)?;
+    let _writer = lock_for_write(&path, Instant::now() + DOCK_WRITE_LIMIT)?;
+    assert!(DOCK_WRITE_LIMIT < SETTINGS_WRITE_LIMIT);
     let result = update(&path, |_| panic!("contending writer cannot edit"));
     assert!(
         matches!(result, Err(ConfigError::Io { source, .. }) if source.kind() == io::ErrorKind::WouldBlock)
@@ -154,10 +155,10 @@ fn settings_save_survives_a_brief_windows_reader_blocking_replacement()
     // Model a reader/scanner that permits read/write but omits FILE_SHARE_DELETE.
     let reader = File::options().read(true).share_mode(3).open(&path)?;
     let release = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(140));
         drop(reader);
     });
-    let saved = update_preferences(
+    let saved = update_preferences_from_settings(
         &path,
         serde_json::Map::from_iter([("iconSize".into(), 64.into())]),
     );
@@ -179,7 +180,7 @@ fn persistent_replacement_failure_reports_the_cause_and_preserves_saved_preferen
     save(&path, &initial)?;
     let reader = File::options().read(true).share_mode(3).open(&path)?;
     let patch = || serde_json::Map::from_iter([("weather".into(), true.into())]);
-    let error = update_preferences(&path, patch())
+    let error = update_preferences_from_settings(&path, patch())
         .err()
         .ok_or("replacement must fail while the reader holds the saved file")?;
     assert!(error.to_string().contains("(os error 5)"));

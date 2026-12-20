@@ -29,20 +29,53 @@ pub fn notify_config_changed() {
     notify_config_changed_with_preview(false);
 }
 
+#[cfg(test)]
+#[test]
+fn reload_post_retries_only_on_error_and_has_a_bound() {
+    let mut attempts = 0;
+    assert!(post_with_retry(|| {
+        attempts += 1;
+        attempts == 2
+    }));
+    assert_eq!(attempts, 2);
+    let mut failures = 0;
+    assert!(!post_with_retry(|| {
+        failures += 1;
+        false
+    }));
+    assert_eq!(failures, 4);
+}
+
+fn post_with_retry(mut post: impl FnMut() -> bool) -> bool {
+    if post() {
+        return true;
+    }
+    [10, 40, 120].into_iter().any(|delay| {
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+        post()
+    })
+}
+
 /// Like `notify_config_changed`, with an explicit selection preview. No
 /// character or pointer crosses processes; the saved config stays authoritative.
 pub fn notify_config_changed_with_preview(preview_mascot: bool) {
     // SAFETY: Looks up a window and posts a message without associated data.
-    unsafe {
-        if let Ok(dock) = FindWindowW(DOCK_WINDOW_CLASS, None) {
-            let message = RegisterWindowMessageW(CONFIG_CHANGED);
-            let _ = PostMessageW(
+    let delivered = post_with_retry(|| unsafe {
+        let Ok(dock) = FindWindowW(DOCK_WINDOW_CLASS, None) else {
+            return true; // On startup the Dock loads the saved file itself.
+        };
+        let message = RegisterWindowMessageW(CONFIG_CHANGED);
+        message != 0
+            && PostMessageW(
                 Some(dock),
                 message,
                 WPARAM(if preview_mascot { PREVIEW_MASCOT } else { 0 }),
                 LPARAM(0),
-            );
-        }
+            )
+            .is_ok()
+    });
+    if !delivered {
+        crate::log::line("Settings saved but the Dock could not be notified");
     }
 }
 

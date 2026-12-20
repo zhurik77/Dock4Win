@@ -1,4 +1,7 @@
 {
+  "savePending": "Salvando…",
+  "saveDone": "Salvo",
+  "nookMetricsHint": "Ative o monitor do sistema na barra de menus para ver CPU, memória e rede. O modo mínimo também oculta o Codex.",
   "advancedSettings": "Avançado",
   "noSettings": "Nenhum ajuste encontrado",
   "findSetting": "Buscar um ajuste",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "Privacidade da localização",
   "weatherAttribution": "Dados: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "Mascote",
+  "mascotOffHint": "Escolha um personagem e seu comportamento. Ative o mascote para vê-lo no Dock.",
   "mascotHint": "Reage a eventos do sistema e ao seu uso de IA.",
   "mascotAlwaysVisible": "Mascote sempre visível",
   "mascotAlwaysVisibleHint": "Faz companhia no Dock e, de vez em quando, passeia pela barra superior quando ela aparece.",

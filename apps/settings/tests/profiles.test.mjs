@@ -25,7 +25,9 @@ for (const name of ["clean", "work"]) {
     assert.equal(patch.menuBarSystemMonitor, name === "work");
     assert.equal(patch.windowPreviews, name === "work" ? "multiple" : "never");
     assert.equal(patch.menuBarIcon, "macos");
-    assert.equal(patch.mascot, false);
+    assert.ok(!("mascot" in patch));
+    assert.ok(!("mascotCharacter" in patch));
+    assert.equal(activeProfile({ ...original, ...patch, mascot: true }), name);
     assert.equal(patch.aiUsage, false);
     assert.equal(patch.weather, false);
     assert.equal(patch.appearance, "liquidGlass");

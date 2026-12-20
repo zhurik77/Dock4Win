@@ -216,30 +216,26 @@ impl Theme {
         }
     }
 
-    /// The menu bar: the same material, a little denser so that the clock
-    /// and the status items stay readable over any wallpaper.
+    /// A short, full-width strip needs a uniform base. Compressing the dock's
+    /// six-stop lens into 28 logical pixels paints visible horizontal bands.
+    /// A solid tint also isolates the notch edges from the wallpaper sample.
     pub(crate) fn for_bar(look: Look) -> Self {
-        let pick = |clear: Color, solid: Color| {
-            if look.glass.is_translucent() {
-                clear
-            } else {
-                solid
-            }
-        };
         let tint = match (look.material, look.light) {
-            (Material::Standard, true) => pick(rgba(255, 255, 255, 110), rgba(236, 236, 238, 255)),
-            (Material::Standard, false) => pick(rgba(24, 24, 26, 120), rgba(36, 36, 38, 255)),
-            (Material::Frosted, true) => pick(rgba(250, 251, 253, 136), rgba(238, 240, 244, 255)),
-            (Material::Frosted, false) => pick(rgba(28, 32, 40, 184), rgba(38, 42, 50, 255)),
-            (Material::Clear, _) => pick(rgba(0, 0, 0, 38), rgba(30, 32, 38, 255)),
-            (Material::LiquidGlass, true) => {
-                pick(rgba(246, 250, 255, 102), rgba(236, 240, 246, 255))
-            }
-            (Material::LiquidGlass, false) => pick(rgba(20, 26, 36, 122), rgba(30, 36, 46, 255)),
+            (Material::Standard, true) => rgba(238, 238, 240, 255),
+            (Material::Standard, false) => rgba(38, 38, 40, 255),
+            (Material::Frosted, true) => rgba(238, 240, 244, 255),
+            (Material::Frosted, false) => rgba(42, 44, 49, 255),
+            (Material::Clear, true) => rgba(247, 247, 249, 255),
+            (Material::Clear, false) => rgba(30, 31, 34, 255),
+            (Material::LiquidGlass, true) => rgba(242, 243, 246, 255),
+            (Material::LiquidGlass, false) => rgba(36, 38, 43, 255),
         };
         Self {
             tint,
-            ..Self::new(look)
+            ..Self::new(Look {
+                glass: Glass::Solid,
+                ..look
+            })
         }
     }
 
@@ -352,6 +348,40 @@ impl Theme {
         let theme = Self::new(look);
         Self {
             tint: theme.panel_tint,
+            ..theme
+        }
+    }
+
+    /// Keep a predictable contrast under small labels even when a menu is
+    /// floating over a white document or a dark image. A single native blur
+    /// can still show through, but the Dock's reflective lens stays out.
+    pub(crate) fn for_context_menu(look: Look) -> Self {
+        let theme = Self::new(look);
+        let alpha = if !look.glass.is_translucent() {
+            255
+        } else {
+            match look.material {
+                Material::Clear => 210,
+                Material::LiquidGlass => 216,
+                Material::Standard => 226,
+                Material::Frosted => 238,
+            }
+        };
+        let fill = if look.light {
+            rgba(249, 249, 252, alpha)
+        } else {
+            rgba(30, 31, 35, alpha)
+        };
+        Self {
+            panel_tint: fill,
+            tint: fill,
+            lens: false,
+            sheen: 0,
+            rim: if look.light {
+                [98, 36, 20, 54]
+            } else {
+                [75, 38, 22, 50]
+            },
             ..theme
         }
     }

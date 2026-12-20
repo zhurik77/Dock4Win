@@ -1,4 +1,7 @@
 {
+  "savePending": "Guardando…",
+  "saveDone": "Guardado",
+  "nookMetricsHint": "Activa el monitor del sistema en la barra de menús para ver CPU, memoria y red. La vista mínima también oculta Codex.",
   "advancedSettings": "Avanzado",
   "noSettings": "Sin resultados",
   "findSetting": "Buscar un ajuste",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "Privacidad de ubicación",
   "weatherAttribution": "Datos: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "Mascota",
+  "mascotOffHint": "Elige un personaje y su comportamiento. Activa la mascota para verla en el Dock.",
   "mascotHint": "Reacciona a eventos del sistema y a tu uso de IA.",
   "mascotAlwaysVisible": "Mascota siempre visible",
   "mascotAlwaysVisibleHint": "Te acompaña en el Dock y, de vez en cuando, se da un paseo por la barra superior cuando se ve.",

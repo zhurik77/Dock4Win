@@ -71,10 +71,17 @@ pub fn load(path: &Path) -> Result<Option<Config>, ConfigError> {
         })
 }
 
+// The Dock can write from its UI thread. Settings saves run on a worker and
+// can wait longer for short-lived readers. Share one deadline across both
+// lock acquisition and publication so contention never doubles the wait.
+const DOCK_WRITE_LIMIT: Duration = Duration::from_millis(80);
+const SETTINGS_WRITE_LIMIT: Duration = Duration::from_millis(650);
+
 /// Replaces the configuration under the same lock used by incremental edits.
 pub fn save(path: &Path, config: &Config) -> Result<(), ConfigError> {
-    let _lock = lock_for_write(path)?;
-    write_config(path, config)
+    let deadline = Instant::now() + DOCK_WRITE_LIMIT;
+    let _lock = lock_for_write(path, deadline)?;
+    write_config(path, config, deadline)
 }
 
 /// Reads, changes and publishes one version while other writers wait. Readers
@@ -83,7 +90,15 @@ pub fn update(
     path: &Path,
     edit: impl FnOnce(Option<Config>) -> Result<Config, ConfigError>,
 ) -> Result<Config, ConfigError> {
-    let _lock = lock_for_write(path)?;
+    update_until(path, Instant::now() + DOCK_WRITE_LIMIT, edit)
+}
+
+fn update_until(
+    path: &Path,
+    deadline: Instant,
+    edit: impl FnOnce(Option<Config>) -> Result<Config, ConfigError>,
+) -> Result<Config, ConfigError> {
+    let _lock = lock_for_write(path, deadline)?;
     let saved = match load(path) {
         Ok(saved) => saved,
         // An unreadable file made every later save fail, so no setting could
@@ -100,7 +115,7 @@ pub fn update(
         Err(error) => return Err(error),
     };
     let config = edit(saved)?.sanitized();
-    write_config(path, &config)?;
+    write_config(path, &config, deadline)?;
     Ok(config)
 }
 
@@ -110,7 +125,23 @@ pub fn update_preferences(
     path: &Path,
     patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<Config, ConfigError> {
-    update(path, |saved| {
+    patch_preferences(path, patch, DOCK_WRITE_LIMIT)
+}
+
+/// For blocking workers only. The Dock UI uses the shorter default budget.
+pub fn update_preferences_from_settings(
+    path: &Path,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<Config, ConfigError> {
+    patch_preferences(path, patch, SETTINGS_WRITE_LIMIT)
+}
+
+fn patch_preferences(
+    path: &Path,
+    patch: serde_json::Map<String, serde_json::Value>,
+    timeout: Duration,
+) -> Result<Config, ConfigError> {
+    update_until(path, Instant::now() + timeout, |saved| {
         let mut fields = serde_json::to_value(saved.unwrap_or_default())?;
         if let Some(fields) = fields.as_object_mut() {
             for (key, value) in patch {
@@ -136,7 +167,12 @@ pub fn update_preferences(
     })
 }
 
-fn lock_for_write(path: &Path) -> Result<File, ConfigError> {
+fn pause_before_retry(start: Instant, deadline: Instant) {
+    let delay = (start.elapsed() / 4).clamp(Duration::from_millis(4), Duration::from_millis(32));
+    thread::sleep(delay.min(deadline.saturating_duration_since(Instant::now())));
+}
+
+fn lock_for_write(path: &Path, deadline: Instant) -> Result<File, ConfigError> {
     let io_error = |source| ConfigError::Io {
         path: path.to_owned(),
         source,
@@ -157,8 +193,8 @@ fn lock_for_write(path: &Path) -> Result<File, ConfigError> {
     loop {
         match lock.try_lock() {
             Ok(()) => return Ok(lock),
-            Err(TryLockError::WouldBlock) if start.elapsed() < Duration::from_millis(80) => {
-                thread::sleep(Duration::from_millis(4));
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                pause_before_retry(start, deadline);
             }
             Err(TryLockError::WouldBlock) => {
                 return Err(io_error(io::Error::new(
@@ -171,7 +207,7 @@ fn lock_for_write(path: &Path) -> Result<File, ConfigError> {
     }
 }
 
-fn write_config(path: &Path, config: &Config) -> Result<(), ConfigError> {
+fn write_config(path: &Path, config: &Config, deadline: Instant) -> Result<(), ConfigError> {
     let io_error = |source| ConfigError::Io {
         path: path.to_owned(),
         source,
@@ -195,9 +231,9 @@ fn write_config(path: &Path, config: &Config) -> Result<(), ConfigError> {
             Err(error)
                 if cfg!(windows)
                     && matches!(error.raw_os_error(), Some(5 | 32 | 33))
-                    && start.elapsed() < Duration::from_millis(80) =>
+                    && Instant::now() < deadline =>
             {
-                thread::sleep(Duration::from_millis(4));
+                pause_before_retry(start, deadline);
             }
             Err(error) => return Err(io_error(error)),
         }

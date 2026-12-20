@@ -1,4 +1,7 @@
 {
+  "savePending": "সংরক্ষণ হচ্ছে…",
+  "saveDone": "সংরক্ষিত",
+  "nookMetricsHint": "CPU, মেমরি ও নেটওয়ার্ক দেখতে মেনু বারে সিস্টেম মনিটর চালু করুন। ন্যূনতম মোডে Codex-ও লুকানো থাকে।",
   "advancedSettings": "উন্নত সেটিং",
   "noSettings": "কোনো সেটিং পাওয়া যায়নি",
   "findSetting": "সেটিং খুঁজুন",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "অবস্থানের গোপনীয়তা",
   "weatherAttribution": "তথ্য: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "মাসকট",
+  "mascotOffHint": "চরিত্র ও তার আচরণ বেছে নিন। ডকে দেখাতে মাসকট চালু করুন।",
   "mascotHint": "সিস্টেমের ঘটনা ও আপনার AI ব্যবহারে সাড়া দেয়।",
   "mascotAlwaysVisible": "মাসকট সবসময় দৃশ্যমান",
   "mascotAlwaysVisibleHint": "ডকে সঙ্গ দেয় এবং মেনু বার দেখা গেলে মাঝে মাঝে সেখানে হেঁটে বেড়ায়।",

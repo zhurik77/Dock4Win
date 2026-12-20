@@ -42,7 +42,7 @@ pub(super) struct IslandGeometry {
 impl IslandGeometry {
     pub(super) fn compact(span: Span, look: &Look) -> Self {
         Self {
-            light: look.light && !super::notch::active(look),
+            light: look.light && look.widgets.island_style != muelle_config::IslandStyle::Notch,
             ..Self::new(span, 0., look)
         }
     }
@@ -346,13 +346,11 @@ pub(super) fn island_shadow(
 
 pub(super) fn island_surface(
     gfx: &Gfx,
-    look: &Look,
     layers: &VisualCollection,
     geometry: IslandGeometry,
     island_height: f32,
 ) -> Result<VisualCollection> {
     let c = &gfx.compositor;
-    let px = |v| geometry.px(v);
     let island_left = geometry.left;
     let island_width = geometry.width;
     let scale = geometry.scale;
@@ -362,56 +360,9 @@ pub(super) fn island_surface(
     island.SetOffset(Vector3::new(island_left.round(), 0.0, 0.0))?;
     let content = island.Children()?;
     let silhouette = gfx.island_mask(island_width, island_height, scale)?;
-    content.InsertAtTop(&island_shadow(c, &silhouette.cast()?, size, geometry)?)?;
-
-    let opaque = super::notch::active(look);
-    let tint = if opaque {
-        rgba(0, 0, 0, 255)
-    } else {
-        match (look.light, look.glass.is_translucent()) {
-            (true, true) => rgba(247, 249, 252, 243),
-            (false, true) => rgba(7, 9, 13, 242),
-            (true, false) => rgba(247, 249, 252, 255),
-            (false, false) => rgba(10, 12, 17, 255),
-        }
-    };
-    if !opaque && look.glass.has_backdrop() {
-        // The backdrop cannot be used as a mask-brush source. Inset its
-        // rounded clip so it stays entirely inside the curved silhouette.
-        let inset = (12.0 * scale)
-            .min(island_width / 5.0)
-            .min(island_height / 2.0);
-        let glass_width = island_width - inset * 2.0;
-        let glass = c.CreateContainerVisual()?;
-        glass.SetSize(Vector2 {
-            X: glass_width,
-            Y: island_height,
-        })?;
-        glass.SetOffset(Vector3 {
-            X: inset,
-            Y: 0.0,
-            Z: 0.0,
-        })?;
-        let outline = c.CreateRoundedRectangleGeometry()?;
-        let lift = px(22.0);
-        outline.SetSize(Vector2 {
-            X: glass_width,
-            Y: island_height + lift,
-        })?;
-        outline.SetOffset(Vector2 { X: 0.0, Y: -lift })?;
-        outline.SetCornerRadius(Vector2 { X: lift, Y: lift })?;
-        glass.SetClip(&c.CreateGeometricClipWithGeometry(&outline)?)?;
-        add_visual(
-            c,
-            &glass.Children()?,
-            &c.CreateHostBackdropBrush()?.cast()?,
-            0.0,
-            0.0,
-            glass_width,
-            island_height,
-        )?;
-        content.InsertAtTop(&glass)?;
-    }
+    // Keep the compact notch flush with the bar. The mask alone handles
+    // anti-aliasing along its shoulders, without a second blurred silhouette.
+    let tint = rgba(0, 0, 0, 255);
     let masked = c.CreateMaskBrush()?;
     masked.SetSource(&c.CreateColorBrushWithColor(tint)?)?;
     masked.SetMask(&silhouette)?;

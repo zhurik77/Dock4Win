@@ -231,26 +231,26 @@ pub(crate) fn needs_native_menu() -> bool {
 /* ------------------------------------------------------------ Drawn menu */
 
 /// Sizes in logical pixels, after the macOS menu.
-const PAD_Y: f32 = 5.0;
-const ROW: f32 = 24.0;
+const PAD_Y: f32 = 6.0;
+const ROW: f32 = 28.0;
 const HEADER: f32 = 22.0;
 const HEADER_FONT: f32 = 11.5;
-const HEADER_OPACITY: f32 = 0.55;
-const SEPARATOR: f32 = 11.0;
+const HEADER_OPACITY: f32 = 0.74;
+const SEPARATOR: f32 = 10.0;
 /// The selection is inset from the menu's sides and rounded.
-const INSET: f32 = 5.0;
-const SELECTION_RADIUS: f32 = 5.0;
+const INSET: f32 = 6.0;
+const SELECTION_RADIUS: f32 = 8.0;
 /// Text starts after room for a check mark.
 const TEXT_LEFT: f32 = 24.0;
 /// With icons: the icon where the check mark goes, then the text.
 const ICON: f32 = 16.0;
-const ICON_LEFT: f32 = 4.0;
-const ICON_TEXT_LEFT: f32 = 32.0;
+const ICON_LEFT: f32 = 7.0;
+const ICON_TEXT_LEFT: f32 = 36.0;
 /// The gray white glyphs take on a light menu, near the text's.
 const DARK_GLYPH: u8 = 0x1F;
 const TEXT_RIGHT: f32 = 24.0;
 const FONT: f32 = 13.5;
-const MIN_WIDTH: f32 = 180.0;
+const MIN_WIDTH: f32 = 208.0;
 /// Space kept between the menu and the screen's edges.
 const MARGIN: f32 = 6.0;
 /// The release of the click that opened the menu must not pick an item.
@@ -263,7 +263,7 @@ const FOLD_TIMER: usize = 2;
 /// A springing menu draws its own corners and shadow, which need room around
 /// it to move and fall.
 const SPRING_PAD: f32 = 20.0;
-const SPRING_RADIUS: f32 = 10.0;
+const SPRING_RADIUS: f32 = 14.0;
 /// How long it takes to spring out and to fold back, and how small it is at
 /// the point it comes from.
 const SPRING_MS: i64 = 260;
@@ -303,6 +303,11 @@ struct Popup {
     pad: f32,
     /// The rows of a menu that springs out of a point, which move together.
     spring: Option<ContainerVisual>,
+}
+
+fn popup_fits(screen: RECT, width: i32, height: i32, margin: i32) -> bool {
+    width <= screen.right - screen.left - 2 * margin
+        && height <= screen.bottom - screen.top - 2 * margin
 }
 
 impl Popup {
@@ -368,6 +373,28 @@ impl Popup {
                 MenuItem::Action { .. } => ROW,
             });
         }
+
+        // Placed from the anchor, and inside its monitor.
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `monitor` is a valid structure with its size set.
+        unsafe {
+            let _ = GetMonitorInfoW(
+                MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            );
+        }
+        let screen: RECT = monitor.rcMonitor;
+        let (w, h) = (width as i32, height as i32);
+        let margin = px(MARGIN) as i32;
+        // A system menu can scroll through large window/device lists. Never
+        // create a custom surface with commands beyond the monitor edge.
+        anyhow::ensure!(
+            popup_fits(screen, w, h, margin),
+            "menu exceeds monitor bounds"
+        );
 
         let size = Vector2::new(width, height);
         let pad = if origin.is_some() {
@@ -552,21 +579,6 @@ impl Popup {
             }
         }
 
-        // Placed from the anchor, and inside its monitor.
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: `monitor` is a valid structure with its size set.
-        unsafe {
-            let _ = GetMonitorInfoW(
-                MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST),
-                &mut monitor,
-            );
-        }
-        let screen: RECT = monitor.rcMonitor;
-        let (w, h) = (width as i32, height as i32);
-        let margin = px(MARGIN) as i32;
         let (left, top) = placement.corner(anchor, w, h);
         let left = left.clamp(
             screen.left + margin,
@@ -1015,8 +1027,12 @@ pub(crate) fn draw_popup_background(
     height: f32,
     scale: f32,
 ) -> Result<()> {
-    let panel =
-        Theme::for_popup_look(look).panel(gfx, Vector2::new(width, height), 8.0 * scale, scale)?;
+    let panel = Theme::for_context_menu(look).panel(
+        gfx,
+        Vector2::new(width, height),
+        SPRING_RADIUS * scale,
+        scale,
+    )?;
     layers.InsertAtBottom(&panel)?;
     Ok(())
 }
@@ -1102,8 +1118,29 @@ fn strip_mnemonic(label: &str) -> (String, Option<char>) {
 
 /// The user's accent color, as macOS highlights menus with its own.
 fn accent() -> Color {
-    muelle_shell::system::accent_color()
-        .map_or(rgba(10, 132, 255, 255), |[r, g, b]| rgba(r, g, b, 255))
+    selection_color(muelle_shell::system::accent_color().unwrap_or([0, 105, 223]))
+}
+
+fn luminance(rgb: [u8; 3]) -> f32 {
+    let [r, g, b] = rgb.map(|channel| {
+        let value = f32::from(channel) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn selection_color(rgb: [u8; 3]) -> Color {
+    // Keep the system hue, lowering its brightness just enough for white labels.
+    let mut color = rgb;
+    while luminance(color) > 0.18 {
+        color = color.map(|c| (u16::from(c) * 95 / 100) as u8);
+    }
+    let [r, g, b] = color;
+    rgba(r, g, b, 255)
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
@@ -1240,6 +1277,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn oversized_menus_delegate_to_windows_instead_of_hiding_actions() {
+        let screen = RECT {
+            left: -1920,
+            top: -50,
+            right: 0,
+            bottom: 1030,
+        };
+        assert!(popup_fits(screen, 1900, 1060, 10));
+        assert!(!popup_fits(screen, 300, 1061, 10));
+        assert!(!popup_fits(screen, 1901, 100, 10));
+    }
+
+    #[test]
+    fn white_selection_text_stays_legible_over_every_accent() {
+        for accent in [
+            [255, 255, 255],
+            [255, 238, 0],
+            [20, 200, 190],
+            [10, 132, 255],
+            [25, 30, 48],
+        ] {
+            let fill = selection_color(accent);
+            assert!(1.05 / (luminance([fill.R, fill.G, fill.B]) + 0.05) >= 4.5);
+        }
+    }
+
+    #[test]
     #[ignore = "Private compositor surfaces only; no visible menu, focus or settings changes"]
     fn native_context_menu_materials_keep_one_backdrop_and_honor_solid_fallbacks() -> Result<()> {
         use crate::appearance::Material;
@@ -1303,15 +1367,13 @@ mod tests {
                         assert_eq!(root.Children()?.Count()?, 1);
                         let (backdrops, gradients, colors) = inspect(&root)?;
                         assert_eq!(backdrops, usize::from(glass.has_backdrop()));
-                        assert_eq!(
-                            gradients,
-                            2 * usize::from(
-                                material == Material::LiquidGlass && glass.is_translucent()
-                            )
-                        );
+                        // Text menus have one tinted surface, without the Dock's lens.
+                        assert_eq!(gradients, 0);
                         assert_eq!(colors.len(), 1);
                         assert_eq!(colors[0].A == 255, !glass.is_translucent());
-                        let expected = Theme::for_popup_look(look)
+                        assert!(colors[0].A >= 210);
+                        assert_eq!(colors[0].R > 128, light);
+                        let expected = Theme::for_context_menu(look)
                             .fills(&gfx)?
                             .into_iter()
                             .find_map(|brush| brush.cast::<CompositionColorBrush>().ok())

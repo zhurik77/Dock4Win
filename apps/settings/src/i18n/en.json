@@ -1,4 +1,7 @@
 {
+  "savePending": "Saving…",
+  "saveDone": "Saved",
+  "nookMetricsHint": "CPU, memory and network require System monitor in Menu bar. The minimal layout also hides Codex.",
   "advancedSettings": "Advanced",
   "noSettings": "No matching settings",
   "findSetting": "Find a setting",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "Location privacy",
   "weatherAttribution": "Data: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "Mascot",
+  "mascotOffHint": "Choose a character and its behavior. Turn on the mascot to show it on the Dock.",
   "mascotHint": "Reacts to system events and your AI usage.",
   "mascotAlwaysVisible": "Mascot always visible",
   "mascotAlwaysVisibleHint": "Keeps you company on the Dock and now and then takes a walk in the menu bar while it shows.",

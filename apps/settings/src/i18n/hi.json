@@ -1,4 +1,7 @@
 {
+  "savePending": "सहेज रहे हैं…",
+  "saveDone": "सहेज लिया",
+  "nookMetricsHint": "CPU, मेमोरी और नेटवर्क देखने के लिए मेन्यू बार में सिस्टम मॉनिटर चालू करें। न्यूनतम मोड Codex भी छिपाता है।",
   "advancedSettings": "उन्नत सेटिंग",
   "noSettings": "कोई सेटिंग नहीं मिली",
   "findSetting": "सेटिंग खोजें",
@@ -301,6 +304,7 @@
   "weatherLocationPrivacy": "स्थान की गोपनीयता",
   "weatherAttribution": "डेटा: Open-Meteo · GeoNames · CC BY 4.0",
   "mascot": "मास्कॉट",
+  "mascotOffHint": "पात्र और उसका व्यवहार चुनें। डॉक पर दिखाने के लिए मैस्कॉट चालू करें।",
   "mascotHint": "सिस्टम घटनाओं और आपके AI उपयोग पर प्रतिक्रिया देता है।",
   "mascotAlwaysVisible": "मास्कॉट हमेशा दिखाएँ",
   "mascotAlwaysVisibleHint": "डॉक पर आपका साथ देता है और मेन्यू बार दिखने पर कभी-कभी उसमें टहलता है।",

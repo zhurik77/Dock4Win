@@ -8,10 +8,13 @@ const controls = {
     "dockPosition", "dockMonitor", "dockApps", "startOnPointerDisplay", "dockEdgeGap",
     "size", "dockDensity", "iconStyle", "iconTint", "iconTileScale", "iconTileColors",
     "magnification", "magnifiedSize", "dockHidingMode", "dockWindowGap", "dockAutoHideSpeed",
-    "bounceOnOpen", "dockShimmer", "mascot", "mascotCharacter", "mascotAlwaysVisible",
-    "mascotBreak", "showIndicators", "showRecents", "separatePinned", "jumpLists", "dockWidgets",
+    "bounceOnOpen", "dockShimmer", "showIndicators", "showRecents", "separatePinned", "jumpLists", "dockWidgets",
     "weatherShow", "weatherTitle", "dockClock", "dockCalendar", "dockBattery", "dockItems",
     "showStart", "pinExplorer", "showDownloads", "showTrash", "shortcutsFolder",
+  ],
+  mascot: [
+    "mascotCharacter", "mascotAlwaysVisible", "mascotBreak", "mascotSanta", "mascotCrab",
+    "mascotCat", "mascotFox", "mascotCapybara", "mascotMochi", "mascotGirl",
   ],
   menubar: [
     "menuBarShow", "menuBarHidingMode", "menuBarMusic", "aiUsage", "accessoryBattery",
@@ -42,6 +45,7 @@ const controls = {
 } as const satisfies Record<SectionId, readonly Label[]>;
 
 const aliases: Partial<Record<Label, string>> = {
+  mascotCharacter: "mascot pet персонажи питомец",
   menuBarSystemMonitor: "cpu ram network цп озу память сеть",
   aiUsage: "codex claude",
   islandHoverExpand: "hover наведение",
