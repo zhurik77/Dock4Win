@@ -1,7 +1,7 @@
 //! Explicit export of the actual renderer, keeping Settings previews in sync.
 use super::*;
 
-const CHARACTERS: [(&str, Character); 7] = [
+pub(crate) const CHARACTERS: [(&str, Character); 10] = [
     ("crab", Character::Crab),
     ("cat", Character::Cat),
     ("fox", Character::Fox),
@@ -9,6 +9,9 @@ const CHARACTERS: [(&str, Character); 7] = [
     ("mochi", Character::Mochi),
     ("girl", Character::Girl),
     ("santa", Character::Santa),
+    ("penguin", Character::Penguin),
+    ("redpanda", Character::RedPanda),
+    ("owl", Character::Owl),
 ];
 
 #[test]

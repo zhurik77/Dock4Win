@@ -1,5 +1,4 @@
-//! The mascot: Claude's crab, a tabby cat, a fox, a capybara, a mochi or a
-//! chibi girl or Santa, in pixel art. All share the same event acts and optional quiet
+//! Pixel-art mascots share the same event acts and optional quiet
 //! companion choreography (see `companion`).
 //!
 //! Cost: nothing while it is away. An act creates a small click-through
@@ -15,9 +14,11 @@ pub mod companion;
 mod placement;
 #[cfg(test)]
 #[path = "mascot/preview_tests.rs"]
-mod preview_tests;
+pub(crate) mod preview_tests;
 #[path = "mascot/santa.rs"]
 mod santa;
+#[path = "mascot/wildlife.rs"]
+mod wildlife;
 #[path = "mascot/workout.rs"]
 pub(crate) mod workout;
 
@@ -108,6 +109,17 @@ fn color(cell: u8) -> Option<[u8; 3]> {
         b'j' => [255, 246, 234],
         b's' => [231, 215, 204],
         b'g' => [255, 142, 132],
+        // Wildlife collection: ink, feathers, scarf and autumn coats.
+        b'0' => [24, 28, 54],
+        b'1' => [45, 59, 97],
+        b'2' => [77, 104, 151],
+        b'3' => [61, 220, 196],
+        b'4' => [194, 225, 251],
+        b'5' => [73, 40, 54],
+        b'6' => [174, 64, 43],
+        b'7' => [242, 98, 46],
+        b'8' => [12, 148, 157],
+        b'9' => [255, 233, 172],
         _ => return None,
     })
 }
@@ -991,6 +1003,9 @@ fn pet(character: Character) -> Option<&'static Pet> {
         Character::Mochi => Some(&MOCHI),
         Character::Girl => Some(&GIRL),
         Character::Santa => Some(&santa::SANTA),
+        Character::Penguin => Some(&wildlife::PENGUIN),
+        Character::RedPanda => Some(&wildlife::RED_PANDA),
+        Character::Owl => Some(&wildlife::OWL),
     }
 }
 
@@ -2041,6 +2056,9 @@ mod tests {
             ("mochi", &MOCHI),
             ("girl", &GIRL),
             ("santa", &santa::SANTA),
+            ("penguin", &wildlife::PENGUIN),
+            ("redpanda", &wildlife::RED_PANDA),
+            ("owl", &wildlife::OWL),
         ] {
             for half in pet.half {
                 // Exactly the left half (columns 0 to 11 of 0 to 23), or a
@@ -2134,6 +2152,9 @@ mod tests {
                 Character::Mochi,
                 Character::Girl,
                 Character::Santa,
+                Character::Penguin,
+                Character::RedPanda,
+                Character::Owl,
             ] {
                 let script = Script::new(act, 800.0, 44.0);
                 let (_root, reaction, heart) =

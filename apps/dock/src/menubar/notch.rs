@@ -9,22 +9,19 @@ use super::{
 use crate::gfx::{Gfx, Ink, LabelBrush};
 use anyhow::Result;
 use fit::{Fit, METER, NETWORK, PAD, SYSTEM, fit};
-use muelle_config::{IslandPosition, IslandStyle, NookStyle};
+use muelle_config::{IslandPosition, NookStyle};
 use windows::{UI::Composition::VisualCollection, core::Interface};
 
 type Triggers = [(Island, Option<Span>); 2];
 
 pub(super) fn active(look: &Look) -> bool {
-    let w = &look.widgets;
-    w.ultimate && w.island && w.nook && w.island_style == IslandStyle::Notch
+    look.widgets.nook_active()
 }
 
 fn columns(look: &Look) -> usize {
-    match (look.widgets.nook_style, look.monitor.is_some()) {
-        (NookStyle::Full, true) => 4,
-        (NookStyle::Compact, true) => 2,
-        _ => 0,
-    }
+    look.monitor
+        .as_ref()
+        .map_or(0, |_| look.widgets.monitor_columns())
 }
 
 fn usage(look: &Look) -> Option<&Usage> {
@@ -40,12 +37,22 @@ fn usage(look: &Look) -> Option<&Usage> {
 pub(super) fn reserve(look: &Look, logical: f32) -> f32 {
     // Let essential system icons fit first on narrow screens.
     let budget = (logical - 540.).clamp(98., 680.);
-    let music = if look.track.is_some() {
-        214_f32.min(budget)
+    let music = if look.track.is_some() { 214. } else { 0. };
+    // Reserve room for the visible providers too. Without it optional tray
+    // icons take the space of the CPU and network columns as an AI starts.
+    let providers = if look.widgets.usage_separate {
+        0
     } else {
-        0.
+        look.active_providers.count()
     };
-    fit(budget, music, columns(look), usage(look).is_some(), 1.)
+    let usage_width = match providers {
+        0 => 0.,
+        1 => super::ISLAND_SINGLE_WIDTH,
+        count => 134. * count as f32,
+    };
+    let gap = if music > 0. && providers > 0 { 8. } else { 0. };
+    let player = (music + usage_width + gap).min(budget);
+    fit(budget, player, columns(look), usage(look).is_some(), 1.)
         .width
         .max(98.)
 }

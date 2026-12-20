@@ -52,7 +52,18 @@ pub fn row_color(x: i32, y: i32, width: i32) -> Option<[u8; 3]> {
 /// Whether dark content reads better than light content over `color`.
 #[must_use]
 pub fn is_light([r, g, b]: [u8; 3]) -> bool {
-    299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 150_000
+    // Compare the contrast of black and white in linear sRGB. An average
+    // of encoded bytes misclassifies saturated greens and mid-grey windows.
+    let linear = |channel: u8| {
+        let c = f32::from(channel) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
 }
 
 /// The average of the largest group of alike pixels (`0x00RRGGBB`): text and
@@ -90,5 +101,9 @@ mod tests {
         assert!(is_light([255, 255, 255]));
         assert!(!is_light([32, 33, 36]));
         assert!(!is_light([0, 90, 200]));
+        assert!(is_light([145, 145, 145]));
+        assert!(is_light([0, 220, 0]));
+        assert!(!is_light([50, 0, 250]));
+        assert!(is_light([255, 0, 0]));
     }
 }

@@ -15,6 +15,7 @@ const controls = {
   mascot: [
     "mascotCharacter", "mascotAlwaysVisible", "mascotBreak", "mascotSanta", "mascotCrab",
     "mascotCat", "mascotFox", "mascotCapybara", "mascotMochi", "mascotGirl",
+    "mascotPenguin", "mascotRedPanda", "mascotOwl",
   ],
   menubar: [
     "menuBarShow", "menuBarHidingMode", "menuBarMusic", "aiUsage", "accessoryBattery",
@@ -39,13 +40,20 @@ const controls = {
     "searchEnabled", "searchStyle", "searchShortcut", "searchMonitor", "searchTheme", "searchGlass",
     "searchOpacity", "searchCorners", "searchKeepQuery", "searchCloseOnBlur", "searchWidth", "searchPosition",
     "searchRows", "searchFolders", "searchExcluded", "searchHiddenFiles", "searchRebuild", "searchEngine",
-    "searchKeywords", "searchBlur", "searchBackgroundDim",
+    "searchKeywords", "searchBlur", "searchBackgroundDim", "searchCompact", "searchHeaders",
+    "searchShowApps", "searchShowSystemSettings", "searchShowCalculator", "searchShowDefinitions",
+    "searchShowAddresses", "searchShowWeb", "searchShowFolders", "searchShowFiles", "searchShowContents",
+    "searchContentResults", "searchLearn", "searchHistory", "searchRefresh", "searchCustomAddress",
+    "searchDesktop", "searchDownloads", "searchDocuments", "searchPictures", "searchMusic", "searchVideos",
   ],
   system: ["about", "autostart", "language", "updates", "checkUpdates", "diagnostics", "importSettings", "reset"],
 } as const satisfies Record<SectionId, readonly Label[]>;
 
 const aliases: Partial<Record<Label, string>> = {
   mascotCharacter: "mascot pet персонажи питомец",
+  mascotPenguin: "penguin пингвин",
+  mascotRedPanda: "redpanda red panda красная панда рыжая панда малая панда",
+  mascotOwl: "owl сова совенок",
   menuBarSystemMonitor: "cpu ram network цп озу память сеть",
   aiUsage: "codex claude",
   islandHoverExpand: "hover наведение",
@@ -68,7 +76,7 @@ export function settingsMatches(t: Texts, title: (id: SectionId) => string, quer
 
 /** Search also reaches controls inside a collapsed group. Disabled features stay disabled. */
 export function revealSetting(body: HTMLElement, label: string) {
-  const candidates = body.querySelectorAll<HTMLElement>(".row-label, [aria-label], button, h2, h3, legend");
+  const candidates = body.querySelectorAll<HTMLElement>(".row-label, [aria-label], button, h2, h3, legend, .mascot-gallery .visual-choice");
   const matched = Array.from(candidates).find((node) =>
     !node.closest("[inert]") && (node.textContent === label || node.getAttribute("aria-label") === label));
   if (!matched) {

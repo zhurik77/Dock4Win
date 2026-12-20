@@ -1268,6 +1268,11 @@ input:focus-visible {
 }
 
 /* Preserve enough room for each character's animations on compact screens. */
+@media (max-width: 965px) {
+  .mascot-gallery .visual-choices {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
 @media (max-width: 760px) {
   .mascot-gallery .visual-choices {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
@@ -1308,6 +1313,18 @@ input:focus-visible {
 
 .preview-screen-mascot[data-character="santa"] {
   background: radial-gradient(circle at 25% 20%, #fffdf4 0 1px, transparent 2px), radial-gradient(circle at 75% 35%, #fffdf4 0 1px, transparent 2px), linear-gradient(180deg, #beddea 0%, #dceef5 66%, #f9f7ef 67%);
+}
+
+.preview-screen-mascot[data-character="penguin"] {
+  background: linear-gradient(170deg, #91ccfa, #c0edf8 61%, #f6fdff 62%, #d2e9fe);
+}
+
+.preview-screen-mascot[data-character="redpanda"] {
+  background: radial-gradient(circle at 50% 30%, #fff8cc, #fad6a4 62%, #daa077);
+}
+
+.preview-screen-mascot[data-character="owl"] {
+  background: radial-gradient(circle at 78% 20%, #fff8dd 0 7%, transparent 8%), linear-gradient(#9991d3, #dfc9ed 68%, #efc3c0);
 }
 
 .mascot-shadow {

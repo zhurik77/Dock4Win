@@ -8,6 +8,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithEsbuild } from "vite";
+import { base } from "./settings-base.mjs";
 
 // Exercise the actual App and controls without WebView, registry, network or timers.
 // Compilation alone cannot catch a conditional accidentally rendered as JSX text.
@@ -26,28 +27,6 @@ const texts = Object.fromEntries(["en", "es", "fr", "zh", "hi", "ar", "bn", "pt"
   language, JSON.parse(readFileSync(path.join(source, "i18n", `${language}.json`), "utf8")),
 ]));
 const PRODUCT = "Test Desktop";
-const base = {
-  language: "en", menuBar: true, smartHide: false,
-  iconSize: 48, magnifiedSize: 77,
-  magnification: true, dockPosition: "bottom", genie: true, genieSpeed: "normal",
-  dockDensity: "normal", dockAutoHideSpeed: "fast", showStart: true,
-  showTrash: true, pinExplorer: true,
-  showDownloads: true,
-  showOtherWorkspaces: false,
-  menuBarIslandStyle: "notch", menuBarIslandDarkPopups: true, dockShimmer: true, checkUpdates: false, appearance: "auto",
-  pinned: [], recent: [], shortcutsFolder: null,
-  search: {
-    enabled: true, hotkey: "Win+S", monitor: "mouse", keepQuery: true, closeOnBlur: true,
-    width: 680, position: 17, maxRows: 10, compact: false, headers: false, style: "spotlight", launchBlur: true, launchDim: 30, theme: "dock", glass: true, opacity: 80, corners: 20,
-    showApps: true, showSystemSettings: true, showFolders: true, showFiles: true, showContents: true,
-    showDefinitions: true, showCalculator: true, showAddresses: true, showWebSearch: true,
-    contentResults: 3, learn: true,
-    standardFolders: { desktop: true, documents: true, downloads: true, pictures: true, music: true, videos: true },
-    folders: [], excludedFolders: [], hiddenFiles: false, refreshMinutes: 2,
-    engine: "google", customSearch: "", keywordsEnabled: true,
-    keywords: [{ word: "yt", url: "https://www.youtube.com/results?search_query={query}" }],
-  },
-};
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 function* elements(node) {
   if (Array.isArray(node)) { for (const child of node) yield* elements(child); }
@@ -264,6 +243,38 @@ test("switching desktop profiles uses one save each and undo returns to the cust
   assert.ok(!renderToStaticMarkup(view.body()).includes(t.undoProfile));
 });
 
+test("restore the current session's appearance without undoing unrelated preferences", async () => {
+  const t = texts.en;
+  const view = fixture("appearance", { appearance: "dark", menuBarAppearance: null,
+    menuBarWindowTint: true, ultimate: true, ultimateShortcuts: true });
+  assert.ok(t.restoreLook && t.tintOverride);
+  assert.ok(renderToStaticMarkup(view.body()).includes(t.tintOverride));
+  view.change(t.theme, "frosted");
+  view.change(t.menuBarThemeSame, false);
+  view.change(t.menuBarWindowTint, false);
+  view.change(t.ultimateKeyboard, false);
+  await view.advance(40);
+  assert.ok(!renderToStaticMarkup(view.body()).includes(t.tintOverride));
+  view.button(t.restoreLook);
+  await view.advance(40);
+  assert.deepEqual(view.calls.at(-1), {
+    appearance: "dark", menuBarAppearance: null, menuBarWindowTint: true,
+  });
+  assert.ok(!renderToStaticMarkup(view.body()).includes(t.restoreLook));
+});
+
+test("the notch offers a direct monitor switch and identifies the native music player", async () => {
+  const t = texts.en;
+  const view = fixture("island", { menuBarMusic: true, menuBarIsland: true, ultimate: true,
+    nook: true, menuBarSystemMonitor: false, nookStyle: "compact" });
+  assert.ok(t.nativePlayerHint && renderToStaticMarkup(view.body()).includes(t.nativePlayerHint));
+  view.change(t.menuBarSystemMonitor, true);
+  await view.advance(40);
+  assert.deepEqual(view.calls, [{ menuBarSystemMonitor: true }]);
+  assert.equal([...elements(view.body())].find(node => node.props.label === t.nookStyle &&
+    node.props.options).props.value, "compact");
+});
+
 test("Ultimate can be used without registering switcher shortcuts", async () => {
   const view = fixture("appearance", { ultimate: false, ultimateShortcuts: true });
   view.change(PRODUCT, true);
@@ -310,12 +321,38 @@ test("settings search finds translated controls and opens their section without 
     assert.ok(nodes().some(node => node.props.children === t.noSettings));
     search().props.onKeyDown({ key: "Escape", preventDefault() {} });
     assert.equal(sections().length, 8);
-    view.input(t.findSetting, t.mascotCapybara);
-    assert.ok(sections().includes("mascot"));
+    for (const name of [t.mascotCapybara, t.mascotPenguin, t.mascotRedPanda, t.mascotOwl]) {
+      view.input(t.findSetting, name);
+      assert.ok(sections().includes("mascot"), language + ": " + name);
+    }
     nodes().find(node => node.props.section === "mascot").props.onSelect();
     assert.equal(view.body().key, "mascot");
     assert.deepEqual(view.calls, []);
   }
+});
+
+test("settings search includes Spotlight and Launchpad options", () => {
+  const { settingsMatches } = fixture("dock").module("settingsNavigation.ts");
+  for (const t of [texts.ru, texts.en]) {
+    for (const key of ["searchCompact", "searchShowCalculator", "searchLearn", "searchShowContents", "searchBlur"]) {
+      assert.ok(settingsMatches(t, () => "", t[key]).some(match => match.id === "search"), key);
+    }
+  }
+});
+
+test("mascot search focuses the named character without changing the selection", () => {
+  const { revealSetting, settingsMatches } = fixture("dock").module("settingsNavigation.ts");
+  const label = texts.ru.mascotRedPanda;
+  assert.deepEqual(settingsMatches(texts.ru, () => "", "рыжая панда"), [{ id: "mascot", label }]);
+  assert.deepEqual(settingsMatches(texts.en, () => "", "Совёнок"), [{ id: "mascot", label: texts.en.mascotOwl }]);
+  const calls = [];
+  const choice = {
+    textContent: label, closest: () => null,
+    scrollIntoView: () => calls.push("scroll"),
+    querySelector: () => ({ focus: () => calls.push("focus"), click: () => calls.push("click") }),
+  };
+  revealSetting({ querySelectorAll: selector => selector.includes(".visual-choice") ? [choice] : [] }, label);
+  assert.deepEqual(calls, ["scroll", "focus"]);
 });
 
 test("search opens the matching disclosure, skips disabled rows and moves focus without a second scroll", () => {
@@ -1395,14 +1432,14 @@ test("reset selects the new intelligent default without changing pinned apps", a
   } finally { unmount(); }
 });
 
-test("the mascot page keeps seven characters selectable without turning on the companion", async () => {
+test("the mascot page keeps ten characters selectable without turning on the companion", async () => {
   const picker = (view) => [...elements(view.body())].find((node) =>
     node.props.label === texts.en.mascotCharacter && "value" in node.props);
   const off = fixture("mascot", { mascot: false, mascotCharacter: undefined });
   const unmountOff = await off.mount();
   try {
     const gallery = renderToStaticMarkup(off.body());
-    assert.equal((gallery.match(/type="radio"/g) ?? []).length, 7);
+    assert.equal((gallery.match(/type="radio"/g) ?? []).length, 10);
     assert.ok(gallery.includes(texts.en.mascotOffHint));
     assert.equal(picker(off).props.value, "santa");
     off.change(texts.en.mascotCharacter, "fox");
@@ -1418,9 +1455,11 @@ test("the mascot page keeps seven characters selectable without turning on the c
   const view = fixture("mascot", { mascot: true, mascotCharacter: undefined });
   const unmount = await view.mount();
   try {
-    assert.equal(picker(view).props.columns, 4);
+    assert.equal(picker(view).props.columns, 5);
     assert.equal(picker(view).props.value, "santa");
-    assert.deepEqual(picker(view).props.options.map((option) => option.value), ["santa", "crab", "cat", "fox", "capybara", "mochi", "girl"]);
+    assert.deepEqual(picker(view).props.options.map((option) => option.value), [
+      "santa", "crab", "cat", "fox", "capybara", "mochi", "girl", "penguin", "redpanda", "owl",
+    ]);
     // The break reminder is off unless chosen.
     const reminder = [...elements(view.body())].find((node) =>
       node.props.label === texts.en.mascotBreak && "checked" in node.props);

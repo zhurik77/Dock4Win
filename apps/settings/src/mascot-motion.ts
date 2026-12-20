@@ -31,6 +31,21 @@ const love = (at: number): Beat[] => [
 
 /** Short character-specific acts with quiet intervals, rather than synchronized loops. */
 export const MASCOT_ROUTINES: Record<MascotCharacter, Routine> = {
+  penguin: { duration: 13.5, phase: .05, beats: [
+    ...wave(.2), ...walk(1.7, 2, 0, 10), ...blink(4),
+    { at: 4.8, tilt: -7 }, { at: 5.3, tilt: 7 }, { at: 5.8, tilt: 0 },
+    ...hop(6.3, 5), ...hop(7, 6), ...walk(8.2, 2.4, 10, 0), ...love(11),
+  ] },
+  redpanda: { duration: 15.5, phase: .12, beats: [
+    ...blink(.6), ...walk(1.1, 2.2, 0, -9), ...wave(3.8),
+    ...hop(5.5, 10), ...walk(6.3, 2.6, -9, 9), ...love(9.4),
+    ...walk(11.4, 2.4, 9, 0), ...blink(14.2),
+  ] },
+  owl: { duration: 14.8, phase: .06, beats: [
+    ...blink(.4), { at: 1, tilt: 9 }, { at: 1.7, tilt: -9 }, { at: 2.4, tilt: 0 },
+    ...hop(3, 12), ...wave(3.8), ...walk(5.4, 2, 0, 7),
+    ...love(8.1), ...hop(9.8, 10), ...walk(10.7, 2, 7, 0), ...blink(13),
+  ] },
   crab: { duration: 12, phase: .1, beats: [
     ...blink(.3), ...walk(1.2, 1.8, 0, -10), ...hop(3.6, 6),
     ...walk(5.5, 2, -10, 10), ...wave(8), ...walk(10, 1.6, 10, 0),

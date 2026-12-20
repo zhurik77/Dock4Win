@@ -58,6 +58,27 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Only complete visible names, never a path, URI, command or calculation.
+    /// Count characters rather than bytes when the typed case differs.
+    pub fn name_suffix(&self, typed: &str) -> Option<&str> {
+        if typed.is_empty()
+            || !matches!(
+                self.kind,
+                Kind::App | Kind::Setting | Kind::File | Kind::Folder
+            )
+        {
+            return None;
+        }
+        let mut name = self.name.chars();
+        for ch in typed.chars() {
+            if !name.next()?.to_lowercase().eq(ch.to_lowercase()) {
+                return None;
+            }
+        }
+        let rest = name.as_str();
+        (!rest.is_empty()).then_some(rest)
+    }
+
     pub fn new(kind: Kind, name: impl Into<String>, target: impl Into<String>) -> Self {
         let name = name.into();
         let target = target.into();
@@ -952,6 +973,24 @@ fn percent_encode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_arrow_completion_is_only_for_a_matching_visible_name() {
+        let entry = |kind| Entry::new(kind, "Калькулятор", "private target");
+        for kind in [Kind::App, Kind::File, Kind::Folder, Kind::Setting] {
+            assert_eq!(entry(kind).name_suffix("кАлЬ"), Some("кулятор"));
+            assert_eq!(entry(kind).name_suffix(""), None);
+            assert_eq!(entry(kind).name_suffix("Калькулятор"), None);
+            assert_eq!(entry(kind).name_suffix("КЛ"), None);
+        }
+        for kind in [Kind::Calculator, Kind::Web, Kind::Url, Kind::Notice] {
+            assert_eq!(entry(kind).name_suffix("Кал"), None);
+        }
+        let unicode = Entry::new(Kind::File, "📝 Budget.xlsx", "private target");
+        assert_eq!(unicode.name_suffix("📝 b"), Some("udget.xlsx"));
+        let different_bytes = Entry::new(Kind::App, "Kelvin", "");
+        assert_eq!(different_bytes.name_suffix("k"), Some("elvin"));
+    }
 
     fn settings() -> SearchConfig {
         SearchConfig {

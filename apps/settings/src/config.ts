@@ -35,6 +35,9 @@ export type MascotCharacter =
   | "capybara"
   | "mochi"
   | "girl"
+  | "penguin"
+  | "redpanda"
+  | "owl"
   | "santa";
 export type DockPosition = "left" | "bottom" | "right";
 export type DockApps = "all" | "display";

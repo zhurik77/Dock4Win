@@ -64,6 +64,7 @@ import { revealSetting, settingsMatches } from "./settingsNavigation";
 import { SearchSection } from "./SearchSection";
 import { activeProfile, captureProfile, profilePatch, undoProfile, type DesktopProfile, type ProfileSnapshot } from "./profiles";
 import { ProfilePreview } from "./ProfilePreview";
+import { recordLook, restoreLook, type LookHistory } from "./lookHistory";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { WeatherSettings } from "./WeatherSettings";
@@ -140,6 +141,7 @@ export function App() {
   /** "Later" hides the banner until Settings is opened again. */
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const pending = useRef<Partial<Config> | null>(null);
+  const [lookHistory, setLookHistory] = useState<LookHistory>({});
   const pendingMascotPreview = useRef(false);
   const writes = useRef(Promise.resolve(true));
   const timer = useRef<number | undefined>(undefined);
@@ -299,18 +301,19 @@ export function App() {
   // slider drag does not write the file on every pixel.
   const update = useCallback((patch: Partial<Config>, previewMascot = false) => {
     setSaveState("saving");
-    setConfig((current) => {
-      if (!current) return current;
-      const next = { ...current, ...patch };
-      if (next.magnifiedSize < next.iconSize) next.magnifiedSize = next.iconSize;
-      return next;
-    });
-    pending.current = { ...pending.current, ...patch };
+    // Saving, preview and Undo must all see the same linked slider values.
+    const changes = config && patch.iconSize !== undefined &&
+      (patch.magnifiedSize ?? config.magnifiedSize) < patch.iconSize
+      ? { ...patch, magnifiedSize: patch.iconSize }
+      : patch;
+    if (config) setLookHistory((history) => recordLook(history, config, changes));
+    setConfig((current) => current && { ...current, ...changes });
+    pending.current = { ...pending.current, ...changes };
     if ("mascotCharacter" in patch) pendingMascotPreview.current = previewMascot;
     if (timer.current === undefined) {
       timer.current = window.setTimeout(() => void flushSettings(), SAVE_INTERVAL_MS);
     }
-  }, [flushSettings]);
+  }, [config, flushSettings]);
 
   const changeAutostart = useCallback((enabled: boolean) => {
     setAutostartState(enabled);
@@ -354,6 +357,7 @@ export function App() {
       .then((imported) => {
         if (!imported) return;
         setConfig(imported);
+        setLookHistory({});
         setSnapshot(null);
         setImportText("");
         setImportOpen(false);
@@ -459,6 +463,8 @@ export function App() {
   const menuIcon = config.menuBarIcon ?? "windows";
   const iconShown = config.menuBarCircle ?? true;
   const ownMenuBarTheme = config.menuBarAppearance != null;
+  const previousLook = restoreLook(lookHistory, config);
+  const tintAvailable = config.menuBar && !config.menuBarSmartHide && !config.menuBarAutoHide;
   const islandAvailable = config.menuBar && (config.ultimate || config.menuBarMusic || config.aiUsage);
   const openPanel = async (page: "control" | "plugins" | "nook") => {
     setPanelFailed(false);
@@ -686,6 +692,15 @@ export function App() {
                 </>}
               </Card>
               <Card>
+                {Object.keys(previousLook).length > 0 && (
+                  <div className="profile-foot">
+                    <span className="row-hint">{t.restoreLookHint}</span>
+                    <button className="push" type="button" onClick={() => {
+                      update(previousLook);
+                      setLookHistory({});
+                    }}>{t.restoreLook}</button>
+                  </div>
+                )}
                 <VisualChoices<Appearance>
                   label={ownMenuBarTheme ? t.themeDock : t.theme}
                   columns={3}
@@ -693,7 +708,8 @@ export function App() {
                   options={themeChoices}
                   onChange={(appearance) => update({ appearance })}
                 />
-                <p className="card-note row-hint">{ownMenuBarTheme ? t.themeDockHint : t.themeHint}</p>
+                <p className="card-note row-hint">{tintAvailable && config.menuBarWindowTint
+                  ? t.tintOverride : ownMenuBarTheme ? t.themeDockHint : t.themeHint}</p>
                 <Row icon={<SettingIcon name="menu" />} label={t.menuBarThemeSame} hint={t.menuBarThemeSameHint}>
                   <Toggle
                     label={t.menuBarThemeSame}
@@ -713,7 +729,7 @@ export function App() {
                     onChange={(menuBarAppearance) => update({ menuBarAppearance })}
                   />
                 </SubRow>
-                {config.menuBar ? (
+                {tintAvailable ? (
                   <Row icon={<SettingIcon name="menu" />} label={t.menuBarWindowTint} hint={t.menuBarWindowTintHint}>
                     <Toggle
                       label={t.menuBarWindowTint}
@@ -1039,12 +1055,13 @@ export function App() {
               <section className="card mascot-gallery">
                 <VisualChoices<MascotCharacter>
                   label={t.mascotCharacter}
-                  columns={4}
+                  columns={5}
                   value={config.mascotCharacter ?? "santa"}
                   options={([
                     ["santa", t.mascotSanta], ["crab", t.mascotCrab], ["cat", t.mascotCat],
                     ["fox", t.mascotFox], ["capybara", t.mascotCapybara],
                     ["mochi", t.mascotMochi], ["girl", t.mascotGirl],
+                    ["penguin", t.mascotPenguin], ["redpanda", t.mascotRedPanda], ["owl", t.mascotOwl],
                   ] as const).map(([value, label]) => ({
                     value, label,
                     preview: <MascotPreview character={value}
@@ -1347,7 +1364,11 @@ export function App() {
                   <Toggle label={t.nook} checked={nookOn}
                     onChange={(nook) => update(nook ? { nook, menuBar: true, menuBarIsland: true, menuBarIslandStyle: "notch" } : { nook })} />
                 </Row>
-                {nookOn && <Row label={t.nookStyle} hint={t.nookMetricsHint} stacked>
+                {nookOn && <Row label={t.menuBarSystemMonitor} hint={config.menuBarSystemMonitor ? undefined : t.nookMetricsHint}>
+                  <Toggle label={t.menuBarSystemMonitor} checked={config.menuBarSystemMonitor ?? false}
+                    onChange={(menuBarSystemMonitor) => update({ menuBarSystemMonitor })} />
+                </Row>}
+                {nookOn && <Row label={t.nookStyle} stacked>
                   <Segmented<NookStyle> label={t.nookStyle} value={config.nookStyle ?? "full"}
                     options={[
                       { value: "full", label: t.nookFull },
@@ -1461,7 +1482,7 @@ export function App() {
                     <SubRow
                       label={t.menuBarIslandCoverTint}
                       hint={t.menuBarIslandCoverTintHint}
-                      open={islandShown}
+                      open={playerShown}
                     >
                       <Toggle
                         label={t.menuBarIslandCoverTint}
@@ -1480,7 +1501,7 @@ export function App() {
                         onChange={(menuBarIslandDarkPopups) => update({ menuBarIslandDarkPopups })}
                       />
                     </SubRow>
-                    <SubRow label={t.menuBarPlayerStyle} stacked open={playerShown}>
+                    <SubRow label={t.menuBarPlayerStyle} hint={nookOn ? t.nativePlayerHint : undefined} stacked open={playerShown}>
                       <VisualChoices<PlayerStyle>
                         label={t.menuBarPlayerStyle}
                         hideLabel

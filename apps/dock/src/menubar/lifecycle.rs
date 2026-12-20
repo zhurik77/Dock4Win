@@ -231,6 +231,7 @@ impl MenuBar {
             suppress_volume_release: false,
             panel: None,
             hover_island: None,
+            hover_opened: None,
             panel_visual: None,
             panel_exit: None,
             panel_epoch: 0,
@@ -484,6 +485,7 @@ impl MenuBar {
             let mut bar = Self::create_mirror(gfx, display, self.hide_setting, self.widgets)?;
             bar.set_smart_hide(self.smart)?;
             bar.set_clock_target(self.clock_target.as_deref());
+            bar.local_music_enabled = self.local_music_enabled;
             bar.visible = self.visible;
             bar.picture.clone_from(&self.picture);
             self.mirrors.push(bar);
@@ -773,6 +775,9 @@ impl MenuBar {
         }
         self.local_music_enabled = enabled;
         self.local_music_folder = folder.clone();
+        for mirror in &mut self.mirrors {
+            mirror.local_music_enabled = enabled;
+        }
         if let Some(media) = &self.media {
             media.set_local_music(enabled, folder);
         }
@@ -855,8 +860,16 @@ impl MenuBar {
         if self.widgets == widgets {
             return Ok(());
         }
-        if !widgets.island_hover_expand {
-            self.cancel_island_hover();
+        // A pending dwell and a tooltip belong to the old geometry. Neither
+        // should fire on a different item after an in-place settings edit.
+        self.cancel_island_hover();
+        if let Some(tip) = &mut self.status_tip {
+            tip.cover(None, 0, String::new);
+        }
+        if self.panel_exit.is_some() && !self.holds_notice() {
+            self.cancel_panel_close();
+            self.forget_closed_notice();
+            self.panel = None;
         }
         self.widgets = widgets;
         self.sync_plugins();

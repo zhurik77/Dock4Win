@@ -24,6 +24,10 @@ impl TextField {
         self.chars.is_empty()
     }
 
+    pub fn can_complete(&self) -> bool {
+        !self.is_empty() && self.caret == self.chars.len() && self.anchor == self.caret
+    }
+
     fn selection(&self) -> (usize, usize) {
         (self.caret.min(self.anchor), self.caret.max(self.anchor))
     }
@@ -200,6 +204,20 @@ impl TextField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_does_not_consume_right_arrow_during_editing() {
+        let mut field = TextField::default();
+        assert!(!field.can_complete());
+        field.insert("📂 docs");
+        assert!(field.can_complete());
+        field.left(false, false);
+        assert!(!field.can_complete());
+        field.right(false, true);
+        assert!(!field.can_complete());
+        field.right(false, false);
+        assert!(field.can_complete());
+    }
 
     fn field(text: &str) -> TextField {
         let mut f = TextField::default();

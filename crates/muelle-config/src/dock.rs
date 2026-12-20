@@ -125,6 +125,9 @@ pub enum MascotCharacter {
     Capybara,
     Mochi,
     Girl,
+    Penguin,
+    RedPanda,
+    Owl,
     /// Santa. Also what an unknown value from a newer version reads
     /// as (serde needs the fallback variant last).
     #[default]

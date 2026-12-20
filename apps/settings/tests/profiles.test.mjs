@@ -1,12 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { profilePatch, activeProfile, captureProfile, undoProfile } from "../src/profiles.ts";
+import { recordLook, restoreLook } from "../src/lookHistory.ts";
 
 const original = Object.freeze({
   iconSize: 64, magnifiedSize: 116, menuBarSystemMonitor: false,
   dockPosition: "right", showStart: true, minimizeOnClick: true, weather: true,
   dockPositionByDisplay: { second: "left" }, search: { enabled: false }, pinned: ["App"],
   language: "ru", autoUpdate: false, shortcutsFolder: "keep", menuBarPlugins: true,
+});
+
+test("appearance undo respects other app edits and leaves permissions and paths alone", () => {
+  const first = { ...original, appearance: "dark", menuBarAppearance: null, nookStyle: "full" };
+  const patch = { appearance: "clear", menuBarAppearance: "light", nookStyle: "compact",
+    autoUpdate: true, shortcutsFolder: "new", pinned: [] };
+  const seen = Object.freeze({ ...first, ...patch });
+  const history = Object.freeze(recordLook({}, first, patch));
+  const recent = recordLook(history, seen, { appearance: "light", iconSize: 64 });
+  assert.deepEqual(restoreLook(recent, { ...seen, appearance: "light", nookStyle: "minimal" }),
+    { appearance: "dark", menuBarAppearance: null });
+  assert.deepEqual(restoreLook(recent, first), {});
+  const external = { ...seen, appearance: "auto" };
+  const later = recordLook(history, external, { appearance: "dark" });
+  assert.equal(restoreLook(later, { ...external, appearance: "dark" }).appearance, "auto");
+  assert.equal(recordLook(history, seen, { shortcutsFolder: "other" }), history);
 });
 
 for (const name of ["clean", "work"]) {

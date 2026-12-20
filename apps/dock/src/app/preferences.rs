@@ -185,6 +185,9 @@ impl App {
         if config == self.config {
             return Ok(());
         }
+        if appearance_only(&self.config, &config) {
+            return self.apply_appearance(config);
+        }
         if config.weather_temperature_unit != self.config.weather_temperature_unit
             || config.weather_style != self.config.weather_style
         {
@@ -207,8 +210,7 @@ impl App {
             self.sync_dock_shimmer()?;
             return self.refresh_dock();
         }
-        let appearance_changed = config.appearance != self.config.appearance
-            || config.menu_bar_appearance != self.config.menu_bar_appearance;
+        let bar_changed = bar_environment_changed(&self.config, &config);
         self.stop_mascot();
         if config.language != self.config.language {
             strings::set_language(config.language);
@@ -262,16 +264,18 @@ impl App {
         self.watch_win_key();
         self.update_menu_bar_app()?;
         self.calm_windows();
-        if appearance_changed {
-            self.recover_dock_backdrops()?;
-        } else {
-            self.refresh()?;
-        }
+        // A material change invalidates the scene keys. Replacing the DWM host
+        // here used to flash the entire Dock even for a menu-only theme change.
+        self.refresh()?;
         self.sync_thumbnails();
         if follow_changed || self.config.menu_bar_dim_inactive {
             // Turned on: dims the other displays' bars at once. Turned off:
             // brightens them.
             self.follow_focus();
+        }
+        if bar_changed || follow_changed || self.config.menu_bar_dim_inactive {
+            // Re-evaluate visibility, overlap and the active window's tint
+            // without waiting for another foreground-window notification.
             self.update_fullscreen()?;
         }
         if hiding_changed {
@@ -281,6 +285,23 @@ impl App {
         self.sync_badge_visuals()?;
         self.sync_dock_shimmer()?;
         self.render()
+    }
+
+    fn apply_appearance(&mut self, config: Config) -> Result<()> {
+        let dock_changed = self.config.appearance != config.appearance;
+        let bar_changed = self.config.menu_bar_appearance != config.menu_bar_appearance;
+        self.config = config;
+        crate::appearance::set(self.config.appearance);
+        crate::appearance::set_menu_bar(self.config.menu_bar_appearance);
+        if dock_changed {
+            if self.config.search.enabled && !cfg!(test) {
+                crate::search_worker::sync(true);
+            }
+            self.refresh()?;
+        } else if bar_changed && let Some(bar) = &mut self.menubar {
+            bar.refresh(&self.gfx)?;
+        }
+        self.sync_dock_shimmer()
     }
 
     /// Adds the apps pinned to the Windows taskbar that the dock does not
@@ -568,6 +589,27 @@ impl App {
     }
 }
 
+fn appearance_only(previous: &Config, next: &Config) -> bool {
+    (previous.appearance != next.appearance
+        || previous.menu_bar_appearance != next.menu_bar_appearance
+        || previous.dock_shimmer != next.dock_shimmer)
+        && *next
+            == Config {
+                appearance: next.appearance,
+                menu_bar_appearance: next.menu_bar_appearance,
+                dock_shimmer: next.dock_shimmer,
+                ..previous.clone()
+            }
+}
+
+fn bar_environment_changed(previous: &Config, next: &Config) -> bool {
+    previous.menu_bar != next.menu_bar
+        || previous.menu_bar_auto_hide != next.menu_bar_auto_hide
+        || previous.menu_bar_smart_hide != next.menu_bar_smart_hide
+        || previous.menu_bar_all_displays != next.menu_bar_all_displays
+        || previous.menu_bar_window_tint != next.menu_bar_window_tint
+}
+
 fn dock_geometry_only(previous: &Config, next: &Config) -> bool {
     *next
         == Config {
@@ -597,6 +639,64 @@ mod dock_preferences_tests {
         spring::Spring,
     };
     use windows::Win32::Foundation::RECT;
+
+    #[test]
+    fn palette_changes_do_not_reinitialize_window_tracking_or_ignore_mixed_edits() {
+        let previous = Config::default();
+        let next = Config {
+            appearance: muelle_config::Appearance::Frosted,
+            menu_bar_appearance: Some(muelle_config::Appearance::Clear),
+            dock_shimmer: !previous.dock_shimmer,
+            ..previous.clone()
+        };
+        assert!(appearance_only(&previous, &next));
+        assert!(appearance_only(&next, &previous));
+        assert!(!bar_environment_changed(&previous, &next));
+        for mixed in [
+            Config {
+                menu_bar_auto_hide: true,
+                ..next.clone()
+            },
+            Config {
+                menu_bar_smart_hide: true,
+                ..next.clone()
+            },
+            Config {
+                menu_bar_window_tint: true,
+                ..next.clone()
+            },
+            Config {
+                menu_bar: !next.menu_bar,
+                ..next.clone()
+            },
+        ] {
+            assert!(!appearance_only(&previous, &mixed));
+            assert!(bar_environment_changed(&previous, &mixed));
+        }
+    }
+
+    #[test]
+    fn roster_updates_preserve_the_latest_dock_and_menu_theme_and_reset() -> Result<()> {
+        use muelle_config::Appearance;
+        let path = env::temp_dir().join(format!("dock-appearance-{}.json", std::process::id()));
+        for own in [Some(Appearance::Light), Some(Appearance::Clear), None] {
+            let patch = serde_json::Map::from_iter([
+                ("appearance".to_owned(), serde_json::json!("liquidGlass")),
+                ("menuBarAppearance".to_owned(), serde_json::to_value(own)?),
+                ("dockShimmer".to_owned(), serde_json::json!(false)),
+                ("menuBarWindowTint".to_owned(), serde_json::json!(true)),
+            ]);
+            muelle_config::update_preferences_from_settings(&path, patch)?;
+            save_dock_config(&path, &Roster::default(), &Config::default(), false)?;
+            let saved = muelle_config::load(&path)?.context("missing saved theme")?;
+            assert_eq!(saved.appearance, Appearance::LiquidGlass);
+            assert_eq!(saved.menu_bar_appearance, own);
+            assert!(!saved.dock_shimmer && saved.menu_bar_window_tint);
+        }
+        std::fs::remove_file(&path)?;
+        std::fs::remove_file(path.with_extension("json.lock"))?;
+        Ok(())
+    }
 
     #[test]
     fn dock_slider_changes_skip_unrelated_menu_bar_work_but_combined_changes_do_not() {

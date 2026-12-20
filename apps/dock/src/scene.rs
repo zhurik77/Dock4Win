@@ -218,24 +218,34 @@ impl Theme {
 
     /// A short, full-width strip needs a uniform base. Compressing the dock's
     /// six-stop lens into 28 logical pixels paints visible horizontal bands.
-    /// A solid tint also isolates the notch edges from the wallpaper sample.
+    /// Keep a single tint over the selected glass, with enough contrast for
+    /// labels over white or black backgrounds. The notch has its own mask.
     pub(crate) fn for_bar(look: Look) -> Self {
+        let alpha = if look.glass.is_translucent() {
+            match look.material {
+                Material::Clear => 149,
+                Material::LiquidGlass => 174,
+                Material::Standard => 192,
+                Material::Frosted => 221,
+            }
+        } else {
+            255
+        };
         let tint = match (look.material, look.light) {
-            (Material::Standard, true) => rgba(238, 238, 240, 255),
-            (Material::Standard, false) => rgba(38, 38, 40, 255),
-            (Material::Frosted, true) => rgba(238, 240, 244, 255),
-            (Material::Frosted, false) => rgba(42, 44, 49, 255),
-            (Material::Clear, true) => rgba(247, 247, 249, 255),
-            (Material::Clear, false) => rgba(30, 31, 34, 255),
-            (Material::LiquidGlass, true) => rgba(242, 243, 246, 255),
-            (Material::LiquidGlass, false) => rgba(36, 38, 43, 255),
+            (Material::Standard, true) => rgba(242, 242, 244, alpha),
+            (Material::Standard, false) => rgba(34, 34, 36, alpha),
+            (Material::Frosted, true) => rgba(228, 233, 241, alpha),
+            (Material::Frosted, false) => rgba(46, 49, 57, alpha),
+            (Material::Clear, true) => rgba(252, 253, 255, alpha),
+            (Material::Clear, false) => rgba(8, 10, 14, alpha),
+            (Material::LiquidGlass, true) => rgba(238, 246, 255, alpha),
+            (Material::LiquidGlass, false) => rgba(23, 33, 48, alpha),
         };
         Self {
             tint,
-            ..Self::new(Look {
-                glass: Glass::Solid,
-                ..look
-            })
+            lens: false,
+            sheen: 0,
+            ..Self::new(look)
         }
     }
 
@@ -415,6 +425,7 @@ impl Theme {
 /// The animations are created once and started or stopped as visibility and the Windows
 /// animation setting change, so a hidden dock or a still panel costs nothing.
 struct Shimmer {
+    visual: SpriteVisual,
     brush: CompositionLinearGradientBrush,
     start: Vector2KeyFrameAnimation,
     end: Vector2KeyFrameAnimation,
@@ -431,7 +442,11 @@ impl Shimmer {
         if run {
             self.brush.StartAnimation(h!("StartPoint"), &self.start)?;
             self.brush.StartAnimation(h!("EndPoint"), &self.end)?;
+            self.visual.SetIsVisible(true)?;
         } else {
+            // Stopping a compositor animation can leave its last sampled
+            // brush position visible. Hide the sweep before stopping it.
+            self.visual.SetIsVisible(false)?;
             self.brush.StopAnimation(h!("StartPoint"))?;
             self.brush.StopAnimation(h!("EndPoint"))?;
         }
@@ -530,6 +545,7 @@ impl GlassSurface {
         // Kept very soft so it reads as living glass rather than a busy highlight.
         let shimmer = if shimmer && theme.sheen > 0 {
             let sweep = c.CreateSpriteVisual()?;
+            sweep.SetIsVisible(false)?;
             sweep.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
             let brush = c.CreateLinearGradientBrush()?;
             brush.SetInterpolationSpace(CompositionColorSpace::RgbLinear)?;
@@ -578,6 +594,7 @@ impl GlassSurface {
 
             // Started by `Scene::apply` once the dock is actually on screen.
             Some(Shimmer {
+                visual: sweep,
                 brush,
                 start,
                 end,

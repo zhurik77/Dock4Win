@@ -14,6 +14,11 @@ fn only_the_visible_unified_notch_overrides_inactive_display_dimming() {
         ..Config::default()
     };
     assert!(super::keeps_notch_opaque(&active));
+    assert!(super::keeps_notch_opaque(&Config {
+        ultimate: false,
+        nook: false,
+        ..active.clone()
+    }));
     assert!(!super::keeps_notch_opaque(&Config {
         menu_bar_island_style: muelle_config::IslandStyle::Bubble,
         ..active.clone()
@@ -253,6 +258,56 @@ fn native_dock_leave_cannot_leave_an_idle_capture_blocking_sibling_windows() -> 
     app.on_mouse_leave()?;
     assert_eq!(unsafe { GetCapture() }, app.visual);
     unsafe { ReleaseCapture()? };
+    Ok(())
+}
+
+#[test]
+#[ignore = "Hidden Dock only; process-local appearance preferences, run serially"]
+fn native_theme_switches_update_only_the_selected_surfaces() -> Result<()> {
+    use muelle_config::Appearance;
+    let _queue = queue()?;
+    let mut fixture = Fixture::new()?;
+    let app = &mut fixture.app;
+    app.fullscreen = true;
+    app.config.menu_bar = false;
+    app.config.mascot = false;
+    app.config.weather = false;
+    app.config.search.enabled = false;
+    app.config.show_downloads = false;
+    app.config.show_trash = false;
+    app.config.pin_explorer = false;
+    let host = app.visual;
+    for theme in [
+        Appearance::Dark,
+        Appearance::Light,
+        Appearance::Frosted,
+        Appearance::Clear,
+        Appearance::LiquidGlass,
+        Appearance::Auto,
+    ] {
+        app.apply_saved_config(Config {
+            appearance: theme,
+            menu_bar_appearance: None,
+            ..app.config.clone()
+        })?;
+        let stage = app
+            .stage
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("missing stage"))?;
+        assert_eq!(stage.key.look, crate::appearance::current());
+        assert_eq!(crate::appearance::menu_bar(), stage.key.look);
+        let root = stage.scene.root.clone();
+        app.apply_saved_config(Config {
+            menu_bar_appearance: Some(Appearance::Light),
+            dock_shimmer: !app.config.dock_shimmer,
+            ..app.config.clone()
+        })?;
+        assert!(crate::appearance::menu_bar().light);
+        assert!(app.stage.as_ref().is_some_and(|s| s.scene.root == root));
+        assert_eq!(app.visual, host);
+        assert!(app.edge_watch.is_none() && app.appbar.is_none());
+    }
+    crate::appearance::set_menu_bar(None);
     Ok(())
 }
 

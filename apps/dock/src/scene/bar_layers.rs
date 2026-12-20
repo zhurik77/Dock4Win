@@ -112,14 +112,17 @@ mod tests {
                 .base
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("menu background missing"))?;
-            assert_eq!(base.visual.Children()?.Count()?, 1);
+            assert_eq!(
+                base.visual.Children()?.Count()?,
+                if theme.has_backdrop() { 2 } else { 1 }
+            );
             Ok(base.visual.clone())
         };
         let first = draw(&mut layers, theme, 3840.)?;
         for _ in 0..32 {
             assert_eq!(draw(&mut layers, theme, 3840.)?, first);
         }
-        assert_eq!(gfx.refresh_backdrops(&surface)?, 0);
+        assert_eq!(gfx.refresh_backdrops(&surface)?, 1);
         assert_eq!(draw(&mut layers, theme, 3840.)?, first);
         let resized = draw(&mut layers, theme, 1920.)?;
         assert_ne!(resized, first);
@@ -128,6 +131,15 @@ mod tests {
             resized
         );
         assert_eq!(gfx.refresh_backdrops(&surface)?, 0);
+        let clear = Theme::for_bar(Look {
+            light: false,
+            material: Material::Clear,
+            glass: Glass::Translucent,
+        });
+        assert_ne!(draw(&mut layers, clear, 1920.)?, resized);
+        assert_eq!(gfx.refresh_backdrops(&surface)?, 0);
+        assert_ne!(draw(&mut layers, theme, 1920.)?, resized);
+        assert_eq!(gfx.refresh_backdrops(&surface)?, 1);
         Ok(())
     }
 }

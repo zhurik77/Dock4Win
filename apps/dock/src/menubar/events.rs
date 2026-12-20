@@ -269,6 +269,7 @@ impl MenuBar {
 
     pub fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<()> {
         self.cancel_island_hover();
+        self.hover_opened = None;
         self.cancel_panel_close();
         if let Some(action) = self
             .island_hits
@@ -301,7 +302,7 @@ impl MenuBar {
                     if island == Island::Music
                         && opens_nook_media(
                             self.widgets.ultimate,
-                            self.widgets.nook,
+                            self.widgets.nook_active(),
                             library,
                             // SAFETY: Read the modifier accompanying this click.
                             unsafe { GetKeyState(i32::from(VK_SHIFT.0)) < 0 },
@@ -676,6 +677,7 @@ impl MenuBar {
         if let Some(mirror) = &self.mirror {
             return match mirror.source.clone() {
                 Some(mut look) => {
+                    look.widgets = self.widgets;
                     look.panel = self.panel;
                     // And its own pressed button.
                     look.held = self.held;
@@ -712,7 +714,9 @@ impl MenuBar {
         }
         let appearance = appearance::menu_bar();
         let input = system::input_language();
-        let tint = self.window_color.filter(|_| self.widgets.window_tint);
+        let tint = self
+            .window_color
+            .filter(|_| self.widgets.window_tint && self.reserves());
         let shown = self.visible && (!self.auto_hide || self.revealed);
         self.sync_input_timer(shown, input.is_some());
         let look = Look {
@@ -775,7 +779,10 @@ impl MenuBar {
     /// auto-hidden bar costs nothing (issue #64).
     pub(super) fn sync_monitor(&mut self, shown: bool) {
         // A copy shows the primary bar's readings.
-        let wanted = self.widgets.system_monitor && shown && self.mirror.is_none();
+        let wanted = self.widgets.system_monitor
+            && self.widgets.monitor_columns() > 0
+            && shown
+            && self.mirror.is_none();
         if wanted == self.monitor.is_some() {
             return;
         }
@@ -853,7 +860,7 @@ impl MenuBar {
 
     /// CPU and memory, then upload and download, as the bar shows them.
     pub(super) fn monitor_lines(&self) -> Option<[String; 4]> {
-        if !self.widgets.system_monitor {
+        if !self.widgets.system_monitor || self.widgets.monitor_columns() == 0 {
             return None;
         }
         let reading = self.monitor_reading;
@@ -951,10 +958,21 @@ impl MenuBar {
     }
 
     pub(super) fn apply_look(&mut self, gfx: &Gfx, mut look: Look) -> Result<()> {
+        if self.mirror.is_some() {
+            // Copies share track data, but keyboard selection, library and
+            // search on this display must survive an update from the primary.
+            look.library_open = self.library_open;
+            look.library_search.clone_from(&self.library_search);
+            look.library_search_focused = self.library_search_focused;
+            look.library_selected = self.library_selected;
+        }
         look.active_providers = look.usage.visible_providers(look.active_providers);
         look.usage_enabled &= look.active_providers.any();
-        if matches!(look.panel, Some(Island::Preview(_)))
-            && (!look.widgets.ultimate || !look.widgets.island_hover_expand)
+        if (matches!(look.panel, Some(Island::Preview(_)))
+            && (!look.widgets.ultimate || !look.widgets.island_hover_expand))
+            || (self.hover_opened.is_some()
+                && self.hover_opened == look.panel
+                && !look.widgets.island_hover_expand)
         {
             look.panel = None;
         }
@@ -1024,6 +1042,9 @@ impl MenuBar {
             self.panel = None;
             look.panel = None;
             self.build(gfx, &look)?;
+        }
+        if self.hover_opened != self.panel {
+            self.hover_opened = None;
         }
         if let Some(tip) = &mut self.status_tip
             && tip.showing() == Some(status_tip::Tip::Codex)

@@ -1,25 +1,13 @@
 //! Which launcher entries are on screen, for paging and icon loading.
-use crate::launchpad::{self, Slot};
+use crate::launchpad;
 use crate::state::Launch;
 
-/// Remove only pins with actual cells on the first page. Other pins are
-/// retained in the list so a smaller screen cannot hide apps completely.
+/// Pins share the same sequence of pages, including overflow.
 pub(super) fn partition_pins(launch: &mut Launch) {
-    let first = launchpad::screen(
-        launch.width,
-        launch.height,
-        launch.pinned.len(),
-        launch.recommended.len(),
-        launch.apps.len(),
-        0,
-    );
-    let pinned: std::collections::HashSet<_> = first
-        .cells
+    let pinned: std::collections::HashSet<_> = launch
+        .pinned
         .iter()
-        .filter_map(|(slot, _)| match slot {
-            Slot::Pinned(i) => launch.pinned.get(*i).map(|app| app.target.as_str()),
-            _ => None,
-        })
+        .map(|app| app.target.as_str())
         .collect();
     launch
         .apps
@@ -51,13 +39,11 @@ mod tests {
             width: 1280.0,
             height: 720.0,
             pinned: apps[..30].to_vec(),
-            recommended: vec![(Entry::new(Kind::File, "Doc", r"doc.lnk"), String::new())],
             apps,
             page: 0,
             selected: None,
             popup: None,
             confirming: None,
-            user: String::new(),
             show_hidden: false,
             hold: None,
         }
@@ -66,6 +52,7 @@ mod tests {
     #[test]
     fn pinned_overflow_remains_reachable_with_no_apps_repeated() {
         let mut launch = grid();
+        launch.pinned = launch.apps[..48].to_vec();
         launch.page = 2;
         partition_pins(&mut launch);
         assert_eq!(launch.page, 2);
@@ -88,7 +75,7 @@ mod tests {
         let first = visible_icons(&launch);
         assert!(first.contains(&launchpad::large("id0")));
         assert!(!first.contains(&launchpad::large("id399")));
-        assert!(first.len() < 60);
+        assert_eq!(first.len(), 35);
         launch.turn(100);
         let last = visible_icons(&launch);
         assert!(last.contains(&launchpad::large("id399")));

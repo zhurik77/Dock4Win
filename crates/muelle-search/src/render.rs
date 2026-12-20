@@ -16,12 +16,12 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_LIGHT,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_HIT_TEST_METRICS,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
-    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_HIT_TEST_METRICS, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
+    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
+    IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::System::WinRT::{
@@ -32,12 +32,13 @@ use windows::core::{Interface, PCWSTR, Result, w};
 use windows_numerics::Vector2;
 
 mod launch;
+mod spotlight;
 
 use launch::LIFT_ROOM;
 
 use crate::dictionary::{Definition, part_name};
 use crate::icons::Icon;
-use crate::launchpad::{Hidden, ICON, Slot};
+use crate::launchpad::{Hidden, Slot};
 use crate::search::{Kind, Row};
 use crate::state::Launch;
 use crate::state::{DROP_MS, HOLD_MS, Held};
@@ -46,19 +47,19 @@ use crate::surface::Surface;
 use crate::textfield::TextField;
 
 /// All sizes are in device independent pixels.
-pub(crate) const BAR_HEIGHT: f32 = 56.0;
+pub(crate) const BAR_HEIGHT: f32 = 62.0;
 /// The row of category chips under the search bar.
-const CHIPS_HEIGHT: f32 = 36.0;
-const CHIP_HEIGHT: f32 = 22.0;
+const CHIPS_HEIGHT: f32 = 38.0;
+const CHIP_HEIGHT: f32 = 23.0;
 const CHIP_LEFT: f32 = 14.0;
 const CHIP_GAP: f32 = 6.0;
 const CHIP_PADDING: f32 = 11.0;
 const HEADER_HEIGHT: f32 = 26.0;
-const ROW_HEIGHT: f32 = 46.0;
-const COMPACT_ROW_HEIGHT: f32 = 34.0;
+const ROW_HEIGHT: f32 = 48.0;
+const COMPACT_ROW_HEIGHT: f32 = 36.0;
 const BOTTOM_PADDING: f32 = 8.0;
 /// Space under the search bar when there are no section headings.
-const TOP_PADDING: f32 = 2.0;
+const TOP_PADDING: f32 = 4.0;
 pub(crate) const TEXT_LEFT: f32 = 58.0;
 const MARGIN_RIGHT: f32 = 20.0;
 /// Space above and below the text of a full definition.
@@ -206,9 +207,7 @@ struct Palette {
     background: D2D1_COLOR_F,
     /// The window's edge: on glass, a bright line catching the light.
     rim: D2D1_COLOR_F,
-    /// Behind the selected row, whose text keeps its colours, as Spotlight
-    /// shows it.
-    highlight: D2D1_COLOR_F,
+    /// Behind the selected app in the Launchpad grid.
     text: D2D1_COLOR_F,
     muted: D2D1_COLOR_F,
     line: D2D1_COLOR_F,
@@ -236,21 +235,27 @@ fn color(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
 /// Without glass the tint is drawn solid.
 fn tint(material: Material, dark: bool) -> ((u8, u8, u8), f32) {
     match (material, dark) {
-        (Material::Standard, false) => ((248, 248, 250), 0.6),
-        (Material::Standard, true) => ((32, 32, 36), 0.6),
-        (Material::Frosted, false) => ((246, 248, 252), 0.68),
-        (Material::Frosted, true) => ((34, 38, 46), 0.66),
+        (Material::Standard, false) => ((248, 248, 250), 0.82),
+        (Material::Standard, true) => ((36, 36, 40), 0.82),
+        (Material::Frosted, false) => ((246, 248, 252), 0.88),
+        (Material::Frosted, true) => ((34, 38, 46), 0.88),
         // Barely tinted, light content: still enough under the text.
-        (Material::Clear, _) => ((22, 22, 26), 0.52),
-        (Material::LiquidGlass, false) => ((245, 249, 255), 0.5),
-        (Material::LiquidGlass, true) => ((24, 30, 40), 0.56),
+        (Material::Clear, _) => ((22, 22, 26), 0.70),
+        (Material::LiquidGlass, false) => ((245, 249, 255), 0.78),
+        (Material::LiquidGlass, true) => ((28, 32, 40), 0.78),
     }
 }
 
 fn background(look: &Look) -> D2D1_COLOR_F {
     let ((r, g, b), cover) = tint(look.material, look.dark);
     let alpha = if look.glass.is_translucent() {
-        (cover * look.opacity).clamp(0.12, 0.97)
+        // The default slider value (80%) maps to each material's own tint.
+        // Above it, interpolate towards opaque so even Frosted keeps changing.
+        if look.opacity > 1.0 {
+            cover + (1.0 - cover) * ((look.opacity - 1.0) / 0.25).min(1.0)
+        } else {
+            (cover * look.opacity).max(0.12)
+        }
     } else {
         1.0
     };
@@ -268,14 +273,13 @@ impl Palette {
             Self {
                 background,
                 rim: color(255, 255, 255, if translucent { 0.2 } else { 0.12 }),
-                highlight: color(r, g, b, 0.36),
                 text: color(242, 242, 245, 1.0),
                 // Bright enough over a light wallpaper seen through the glass.
                 muted: color(188, 188, 196, 1.0),
                 line: color(255, 255, 255, 0.12),
                 accent,
                 on_accent,
-                selection: color(r, g, b, 0.6),
+                selection: color(40, 120, 230, 0.6),
                 chip: color(255, 255, 255, 0.10),
                 faint: color(242, 242, 245, 0.42),
             }
@@ -287,13 +291,12 @@ impl Palette {
                 } else {
                     color(0, 0, 0, 0.12)
                 },
-                highlight: color(r, g, b, 0.18),
                 text: color(28, 28, 30, 1.0),
                 muted: color(98, 98, 106, 1.0),
                 line: color(0, 0, 0, 0.12),
                 accent,
                 on_accent,
-                selection: color(r, g, b, 0.28),
+                selection: color(0, 115, 245, 0.28),
                 chip: color(0, 0, 0, 0.07),
                 faint: color(28, 28, 30, 0.42),
             }
@@ -313,9 +316,8 @@ struct Formats {
     glyph: IDWriteTextFormat,
     /// Names under the launcher's icons.
     label: IDWriteTextFormat,
-    /// The launcher's section titles.
-    section: IDWriteTextFormat,
-    search_glyph: IDWriteTextFormat,
+    /// Magnifier in the empty launcher search field.
+    launch_glyph: IDWriteTextFormat,
     word: IDWriteTextFormat,
     part: IDWriteTextFormat,
     sense: IDWriteTextFormat,
@@ -331,7 +333,7 @@ struct Target {
     bitmaps: HashMap<String, ID2D1Bitmap>,
 }
 
-/// The panel, page dots and header live on the base surface. The grid,
+/// The wallpaper, page dots and search field live on the base surface. The grid,
 /// hover state and incoming icons live on their own composition layer.
 #[derive(PartialEq)]
 struct GridBase {
@@ -340,8 +342,6 @@ struct GridBase {
     look: Look,
     page: usize,
     pages: usize,
-    user: String,
-    caret: bool,
     hint: &'static str,
 }
 
@@ -363,7 +363,7 @@ pub struct Renderer {
     /// The laid out text of the current definition.
     blocks: Vec<Block>,
     /// Cached chip rectangles keyed by their static label slices.
-    chip_cache: (Vec<&'static str>, Vec<D2D_RECT_F>),
+    chip_cache: (Vec<&'static str>, Vec<D2D_RECT_F>, f32),
     /// The launcher's page on screen, and whether turning it is animated.
     page: Option<usize>,
     base: Option<GridBase>,
@@ -385,17 +385,16 @@ impl Renderer {
                 make_format(&dwrite, family, size, weight)
             };
             let formats = Formats {
-                query: text(w!("Segoe UI"), 22.0, DWRITE_FONT_WEIGHT_LIGHT)?,
+                query: text(w!("Segoe UI"), 24.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 status: text(w!("Segoe UI"), 12.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                chip: text(w!("Segoe UI"), 11.5, DWRITE_FONT_WEIGHT_NORMAL)?,
-                header: text(w!("Segoe UI"), 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                name: text(w!("Segoe UI"), 14.5, DWRITE_FONT_WEIGHT_NORMAL)?,
-                detail: text(w!("Segoe UI"), 11.5, DWRITE_FONT_WEIGHT_NORMAL)?,
-                aside: text(w!("Segoe UI"), 11.5, DWRITE_FONT_WEIGHT_NORMAL)?,
+                chip: text(w!("Segoe UI"), 12.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                header: text(w!("Segoe UI"), 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+                name: text(w!("Segoe UI"), 15.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                detail: text(w!("Segoe UI"), 12.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                aside: text(w!("Segoe UI"), 12.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 glyph: text(icon_font(), 20.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 label: text(w!("Segoe UI"), 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                section: text(w!("Segoe UI"), 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                search_glyph: text(icon_font(), 22.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                launch_glyph: text(icon_font(), 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 word: make_paragraph(&dwrite, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 part: make_paragraph(&dwrite, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 similar: make_paragraph(&dwrite, 11.5, DWRITE_FONT_WEIGHT_NORMAL, false)?,
@@ -415,7 +414,7 @@ impl Renderer {
                 .glyph
                 .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formats
-                .search_glyph
+                .launch_glyph
                 .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formats
                 .label
@@ -428,7 +427,7 @@ impl Renderer {
                 bitmaps: HashMap::new(),
                 icons: HashMap::new(),
                 blocks: Vec::new(),
-                chip_cache: (Vec::new(), Vec::new()),
+                chip_cache: (Vec::new(), Vec::new(), 0.0),
                 page: None,
                 base: None,
                 slides: false,
@@ -538,8 +537,9 @@ impl Renderer {
     }
 
     /// Where each category chip goes, cached across frames while labels match.
-    fn chip_areas(&mut self, chips: &[(Kind, &'static str)]) -> &[D2D_RECT_F] {
-        let matches = self.chip_cache.0.len() == chips.len()
+    fn chip_areas(&mut self, chips: &[(Kind, &'static str)], width: f32) -> &[D2D_RECT_F] {
+        let matches = self.chip_cache.2 == width
+            && self.chip_cache.0.len() == chips.len()
             && self
                 .chip_cache
                 .0
@@ -547,26 +547,28 @@ impl Renderer {
                 .zip(chips)
                 .all(|(&cached, &(_, label))| std::ptr::eq(cached, label) || cached == label);
         if !matches {
-            let top = BAR_HEIGHT + (CHIPS_HEIGHT - CHIP_HEIGHT) / 2.0;
-            let mut left = CHIP_LEFT;
             self.chip_cache.0.clear();
-            self.chip_cache.1.clear();
+            let mut widths = Vec::with_capacity(chips.len());
             for &(_, label) in chips {
                 let measured = text_width(&self.dwrite, label, &self.formats.chip);
-                let width = measured.unwrap_or(80.0) + 2.0 * CHIP_PADDING;
                 self.chip_cache.0.push(label);
-                self.chip_cache
-                    .1
-                    .push(rect(left, top, left + width, top + CHIP_HEIGHT));
-                left += width + CHIP_GAP;
+                widths.push(measured.unwrap_or(80.0) + 2.0 * CHIP_PADDING);
             }
+            self.chip_cache.1 = spotlight::chip_rects(&widths, width);
+            self.chip_cache.2 = width;
         }
         &self.chip_cache.1
     }
 
     /// The chip at a point.
-    pub fn chip_at(&mut self, chips: &[(Kind, &'static str)], x: f32, y: f32) -> Option<Kind> {
-        self.chip_areas(chips)
+    pub fn chip_at(
+        &mut self,
+        chips: &[(Kind, &'static str)],
+        width: f32,
+        x: f32,
+        y: f32,
+    ) -> Option<Kind> {
+        self.chip_areas(chips, width)
             .iter()
             .zip(chips)
             .find(|(a, _)| x >= a.left && x < a.right && y >= a.top && y < a.bottom)
@@ -652,7 +654,7 @@ impl Renderer {
             (client.right - client.left).max(1),
             (client.bottom - client.top).max(1),
         );
-        let chip_areas = self.chip_areas(view.chips).to_vec();
+        let chip_areas = self.chip_areas(view.chips, view.look.width).to_vec();
         let surface = match &mut self.surface {
             Some(surface) => surface,
             None => self.surface.insert(Surface::new(window)?),
@@ -684,8 +686,6 @@ impl Renderer {
             look: view.look,
             page: launch.page,
             pages: launch.screen().pages,
-            user: launch.user.clone(),
-            caret: view.caret_visible,
             hint: view.strings.search_apps,
         });
         if GridBase::needs_draw(self.base.as_ref(), base.as_ref()) {
@@ -709,9 +709,9 @@ impl Renderer {
             paints.on(context, bitmaps, |painter| painter.draw_page(view, launch))
         })?;
         if let Some(from) = turned {
-            // Crossfade within the panel's inset, never over the wallpaper.
+            // Move the entire grid between pages, keeping the wallpaper fixed.
             let towards = if launch.page > from { 1.0 } else { -1.0 };
-            surface.slide(towards, crate::launchpad::INSET * scale)?;
+            surface.slide(towards, size.0 as f32)?;
         }
         self.page = Some(launch.page);
         let held = launch.hold.and_then(|(slot, held)| {
@@ -724,10 +724,11 @@ impl Renderer {
             return surface.hide_lift();
         };
         // The icon's place in its cell, with room for its shadow.
-        let side = ICON + 2.0 * LIFT_ROOM;
+        let icon = area.icon();
+        let side = icon.width + 2.0 * LIFT_ROOM;
         let at = (
-            (area.left + (area.width - side) / 2.0) * scale,
-            (area.top + 10.0 - LIFT_ROOM) * scale,
+            (icon.left - LIFT_ROOM) * scale,
+            (icon.top - LIFT_ROOM) * scale,
         );
         // On whole pixels, with the rest of the way drawn, so the icon does
         // not shift when it goes back onto the page.
@@ -738,7 +739,9 @@ impl Renderer {
             surface.hide_lift()?;
         }
         surface.draw_lift(whole, (side * scale).ceil() as i32 + 1, scale, |context| {
-            paints.on(context, bitmaps, |painter| painter.draw_held(entry, rest))
+            paints.on(context, bitmaps, |painter| {
+                painter.draw_held(entry, rest, icon.width)
+            })
         })?;
         if self.lift != Some((slot, held)) && self.slides {
             match held {
@@ -854,33 +857,6 @@ fn text_width(dwrite: &IDWriteFactory, text: &str, format: &IDWriteTextFormat) -
     }
 }
 
-/// What follows the typed text in the search bar: the rest of the selected
-/// result's name when it starts that way, and what or which the result is.
-fn completion(typed: &str, row: &Row, strings: &Strings) -> Option<String> {
-    let entry = &row.entry;
-    let about = match entry.kind {
-        Kind::App => strings.application,
-        Kind::Setting => strings.system_settings,
-        Kind::Command(_) => strings.quick_search,
-        Kind::Folder => strings.folders,
-        Kind::File => strings.documents,
-        Kind::Calculator => strings.calculator,
-        Kind::Definition => strings.definition,
-        Kind::Web | Kind::Notice | Kind::FullDefinition | Kind::Url => return None,
-    };
-    let mut name = entry.name.chars();
-    let starts = typed.chars().all(|c| {
-        name.next()
-            .is_some_and(|n| n.to_lowercase().eq(c.to_lowercase()))
-    });
-    Some(if starts {
-        let rest: String = name.collect();
-        format!("{rest}  \u{2014}  {about}")
-    } else {
-        format!("  \u{2014}  {}", entry.name)
-    })
-}
-
 fn rect(left: f32, top: f32, right: f32, bottom: f32) -> D2D_RECT_F {
     D2D_RECT_F {
         left,
@@ -980,23 +956,6 @@ impl Painter<'_> {
         }
     }
 
-    fn draw_chips(&self, view: &View, areas: &[D2D_RECT_F]) {
-        for (index, (&(kind, label), &area)) in view.chips.iter().zip(areas).enumerate() {
-            let (back, front) = if view.only == Some(kind) {
-                (self.palette.accent, self.palette.on_accent)
-            } else {
-                (self.palette.chip, self.palette.muted)
-            };
-            self.fill(area, CHIP_HEIGHT / 2.0, back);
-            if view.hints {
-                let key = format!("Ctrl {}", index + 1);
-                self.text(&key, &self.formats.chip, area, front);
-            } else {
-                self.text(label, &self.formats.chip, area, front);
-            }
-        }
-    }
-
     fn draw(&mut self, view: &View, chip_areas: &[D2D_RECT_F]) -> Result<()> {
         if let Some(launch) = view.launch {
             return self.draw_launchpad(view, launch, chip_areas);
@@ -1006,83 +965,6 @@ impl Painter<'_> {
         }
         self.draw_rim();
         self.draw_contents(view, chip_areas)
-    }
-
-    /// The search field and its results.
-    fn draw_contents(&mut self, view: &View, chip_areas: &[D2D_RECT_F]) -> Result<()> {
-        self.draw_search_bar(view)?;
-
-        if view.rows.is_empty() {
-            return Ok(());
-        }
-        let width = self.look.width;
-        self.fill(
-            rect(0.0, BAR_HEIGHT - 1.0, width, BAR_HEIGHT),
-            0.0,
-            self.palette.line,
-        );
-        self.draw_chips(view, chip_areas);
-        let chips = !view.chips.is_empty();
-        let layout = Layout::new(view.rows, view.panel_height, chips, &self.look);
-        for &(top, title) in &layout.headers {
-            let area = rect(18.0, top + 3.0, self.look.text_right(), top + HEADER_HEIGHT);
-            self.text(title, &self.formats.header, area, self.palette.muted);
-        }
-        for (index, (row, &(top, height))) in view.rows.iter().zip(&layout.rows).enumerate() {
-            let selected = index == view.selected;
-            if row.entry.kind == Kind::FullDefinition {
-                self.draw_definition(top, height, view.panel_scroll, selected);
-                continue;
-            }
-            // A message cannot be opened, so it is never highlighted.
-            if selected && row.entry.kind != Kind::Notice {
-                self.fill(
-                    rect(8.0, top, width - 8.0, top + height),
-                    12.0,
-                    self.palette.highlight,
-                );
-            }
-            let (main, secondary) = (self.palette.text, self.palette.muted);
-            let icon_area = if self.look.compact {
-                rect(21.0, top + 5.0, 45.0, top + 29.0)
-            } else {
-                rect(18.0, top + 8.0, 48.0, top + 38.0)
-            };
-            if !self.draw_icon(&row.entry.target, icon_area)? {
-                self.text(glyph(row.entry.kind), &self.formats.glyph, icon_area, main);
-            }
-            let mut right = self.look.text_right();
-            if let Some(badge) = &row.badge {
-                let width = self.text_width(badge, &self.formats.chip)? + 12.0;
-                let middle = top + height / 2.0;
-                let area = rect(right - width, middle - 9.0, right, middle + 9.0);
-                self.fill(area, 5.0, self.palette.chip);
-                self.text(badge, &self.formats.chip, area, secondary);
-                right -= width + 12.0;
-            }
-            let name = &row.entry.name;
-            let detail = row.entry.detail(view.strings);
-            if self.look.compact {
-                // The detail takes whatever the name leaves free.
-                let span = right - TEXT_LEFT;
-                let used = self.text_width(name, &self.formats.name)?;
-                let split = TEXT_LEFT + used.min(span * 0.62);
-                let name_area = rect(TEXT_LEFT, top, split + 1.0, top + height);
-                self.text(name, &self.formats.name, name_area, main);
-                let detail_area = rect(split + 16.0, top + 1.0, right, top + height);
-                self.text(&detail, &self.formats.aside, detail_area, secondary);
-            } else if detail.is_empty() {
-                // A single line, such as a message, sits level with its icon.
-                let name_area = rect(TEXT_LEFT, top, right, top + height);
-                self.text(name, &self.formats.name, name_area, main);
-            } else {
-                let name_area = rect(TEXT_LEFT, top + 3.0, right, top + 26.0);
-                self.text(name, &self.formats.name, name_area, main);
-                let detail_area = rect(TEXT_LEFT, top + 24.0, right, top + 42.0);
-                self.text(&detail, &self.formats.detail, detail_area, secondary);
-            }
-        }
-        Ok(())
     }
 
     fn text_width(&self, text: &str, format: &IDWriteTextFormat) -> Result<f32> {
@@ -1141,101 +1023,6 @@ impl Painter<'_> {
                 2.0,
                 self.palette.line,
             );
-        }
-    }
-
-    fn draw_search_bar(&self, view: &View) -> Result<()> {
-        self.text(
-            "\u{E721}",
-            &self.formats.search_glyph,
-            rect(14.0, 0.0, 50.0, BAR_HEIGHT),
-            self.palette.muted,
-        );
-        let mut right = self.look.text_right();
-        if view.indexing {
-            self.text(
-                view.strings.indexing,
-                &self.formats.status,
-                rect(right - 80.0, 0.0, right, BAR_HEIGHT),
-                self.palette.muted,
-            );
-            right -= 90.0;
-        }
-
-        let text: Vec<u16> = view.field.text().encode_utf16().collect();
-        unsafe {
-            // Wide enough that the query is never trimmed; it scrolls instead.
-            let layout =
-                self.dwrite
-                    .CreateTextLayout(&text, &self.formats.query, 100_000.0, BAR_HEIGHT)?;
-            let x_of = |position: u32| -> Result<f32> {
-                let (mut x, mut y) = (0.0, 0.0);
-                let mut metrics = DWRITE_HIT_TEST_METRICS::default();
-                layout.HitTestTextPosition(position, false, &mut x, &mut y, &mut metrics)?;
-                Ok(x)
-            };
-            let caret = x_of(view.field.caret_utf16())?;
-            let scroll = (caret - (right - TEXT_LEFT - 2.0)).max(0.0);
-            let origin = TEXT_LEFT - scroll;
-
-            self.target.surface.PushAxisAlignedClip(
-                &rect(TEXT_LEFT - 1.0, 0.0, right, BAR_HEIGHT),
-                Default::default(),
-            );
-            let selection = match view.field.selection_utf16() {
-                Some((start, end)) => x_of(start).and_then(|a| Ok((a, x_of(end)?))).map(Some),
-                None => Ok(None),
-            };
-            if let Ok(Some((start, end))) = selection {
-                self.fill(
-                    rect(origin + start, 13.0, origin + end, BAR_HEIGHT - 13.0),
-                    3.0,
-                    self.palette.selection,
-                );
-            }
-            if view.field.is_empty() {
-                self.text(
-                    view.strings.placeholder,
-                    &self.formats.query,
-                    rect(TEXT_LEFT + 4.0, 0.0, right, BAR_HEIGHT),
-                    self.palette.muted,
-                );
-            } else {
-                // The completion only makes sense after the last character.
-                let typed = view.field.text();
-                let at_end = scroll == 0.0
-                    && view.field.selection_utf16().is_none()
-                    && view.field.caret_utf16() as usize == text.len();
-                let selected = view.rows.get(view.selected).filter(|_| at_end);
-                if let Some(rest) = selected.and_then(|row| completion(&typed, row, view.strings)) {
-                    let after = origin + caret;
-                    if after < right {
-                        let area = rect(after, 0.0, right, BAR_HEIGHT);
-                        self.text(&rest, &self.formats.query, area, self.palette.faint);
-                    }
-                }
-                self.target.brush.SetColor(&self.palette.text);
-                self.target.surface.DrawTextLayout(
-                    Vector2 { X: origin, Y: 0.0 },
-                    &layout,
-                    &self.target.brush,
-                    Default::default(),
-                );
-            }
-            if view.caret_visible {
-                self.fill(
-                    rect(
-                        origin + caret,
-                        14.0,
-                        origin + caret + 1.5,
-                        BAR_HEIGHT - 14.0,
-                    ),
-                    0.0,
-                    self.palette.text,
-                );
-            }
-            self.target.surface.PopAxisAlignedClip();
-            selection.map(|_| ())
         }
     }
 
@@ -1336,6 +1123,28 @@ mod tests {
     }
 
     #[test]
+    fn every_search_opacity_step_changes_translucent_materials() {
+        for material in [
+            Material::Clear,
+            Material::LiquidGlass,
+            Material::Frosted,
+            Material::Standard,
+        ] {
+            let alpha = |step| {
+                background(&Look {
+                    material,
+                    opacity: step as f32 / 80.0,
+                    ..sample_look(Glass::Blurred)
+                })
+                .a
+            };
+            for step in 30..95 {
+                assert!(alpha(step + 1) > alpha(step));
+            }
+        }
+    }
+
+    #[test]
     fn reuse_only_the_same_launchers_background() {
         let frame = || GridBase {
             size: (1920, 1080),
@@ -1343,8 +1152,6 @@ mod tests {
             look: sample_look(Glass::Blurred),
             page: 0,
             pages: 4,
-            user: "User".into(),
-            caret: true,
             hint: "Search",
         };
         let shown = frame();
@@ -1362,11 +1169,7 @@ mod tests {
                 ..frame()
             },
             GridBase {
-                caret: false,
-                ..frame()
-            },
-            GridBase {
-                user: "Updated".into(),
+                hint: "Find",
                 ..frame()
             },
             GridBase {

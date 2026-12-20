@@ -16,24 +16,41 @@ const DELAY_MS: u32 = 250;
 /// a window keeps reporting changes.
 static PENDING: AtomicBool = AtomicBool::new(false);
 
+fn needs_sample(config: &muelle_config::Config) -> bool {
+    config.menu_bar
+        && config.menu_bar_window_tint
+        && !config.menu_bar_auto_hide
+        && !config.menu_bar_smart_hide
+}
+
+fn needs_update(config: &muelle_config::Config, source: isize) -> bool {
+    source != 0 || needs_sample(config)
+}
+
 impl App {
     pub(super) fn schedule_bar_tint(&self) {
-        if self.menubar.is_some() && !PENDING.swap(true, Ordering::Relaxed) {
+        if self
+            .menubar
+            .as_ref()
+            .is_some_and(|bar| needs_update(&self.config, bar.window_source()))
+            && !PENDING.swap(true, Ordering::Relaxed)
+        {
             // SAFETY: A timer on our own window.
-            unsafe {
-                SetTimer(Some(self.input), TIMER, DELAY_MS, None);
+            if unsafe { SetTimer(Some(self.input), TIMER, DELAY_MS, None) } == 0 {
+                PENDING.store(false, Ordering::Relaxed);
+                muelle_shell::log::line("menu bar: failed to schedule window colour sampling");
             }
         }
     }
 
     pub(super) fn update_bar_tint(&mut self) -> Result<()> {
         PENDING.store(false, Ordering::Relaxed);
-        let wanted = self.config.menu_bar_window_tint
-            && !self.config.menu_bar_auto_hide
-            && !self.config.menu_bar_smart_hide;
         let Some(bar) = &mut self.menubar else {
             return Ok(());
         };
+        if !needs_sample(&self.config) {
+            return bar.set_window_color(&self.gfx, 0, None);
+        }
         let Some(monitor) = primary_monitor() else {
             return Ok(());
         };
@@ -46,7 +63,7 @@ impl App {
         } else {
             bar.window_source()
         };
-        let area = (wanted && listed(source))
+        let area = listed(source)
             .then(|| tracker::screen_rect(source))
             .flatten()
             .filter(|(_, maximized)| *maximized)
@@ -65,7 +82,44 @@ impl App {
         let right = area.right.min(monitor.screen.right) - 8;
         match sample::row_color(left, row, right - left) {
             Some(color) => bar.set_window_color(&self.gfx, source, Some(color)),
-            None => Ok(()),
+            None => bar.set_window_color(&self.gfx, 0, None),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_reserved_strip_samples_windows_and_stale_tints_clear_once() {
+        let visible = muelle_config::Config {
+            menu_bar: true,
+            menu_bar_window_tint: true,
+            ..Default::default()
+        };
+        assert!(needs_sample(&visible));
+        for inactive in [
+            muelle_config::Config {
+                menu_bar_auto_hide: true,
+                ..visible.clone()
+            },
+            muelle_config::Config {
+                menu_bar_smart_hide: true,
+                ..visible.clone()
+            },
+            muelle_config::Config {
+                menu_bar_window_tint: false,
+                ..visible.clone()
+            },
+            muelle_config::Config {
+                menu_bar: false,
+                ..visible
+            },
+        ] {
+            assert!(!needs_sample(&inactive));
+            assert!(needs_update(&inactive, 123));
+            assert!(!needs_update(&inactive, 0));
         }
     }
 }

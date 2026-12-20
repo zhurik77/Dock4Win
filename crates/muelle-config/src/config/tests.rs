@@ -229,8 +229,20 @@ fn santa_is_enabled_by_default_without_replacing_saved_mascot_choices()
     assert_eq!(mochi.mascot_character, MascotCharacter::Mochi);
     let girl: Config = serde_json::from_str(r#"{"mascotCharacter":"girl"}"#)?;
     assert_eq!(girl.mascot_character, MascotCharacter::Girl);
+    for (name, character) in [
+        ("penguin", MascotCharacter::Penguin),
+        ("redpanda", MascotCharacter::RedPanda),
+        ("owl", MascotCharacter::Owl),
+    ] {
+        let value = serde_json::Value::String(name.to_owned());
+        assert_eq!(
+            serde_json::from_value::<MascotCharacter>(value.clone())?,
+            character
+        );
+        assert_eq!(serde_json::to_value(character)?, value);
+    }
     // A mascot added by a newer version falls back to Santa.
-    let newer: Config = serde_json::from_str(r#"{"mascotCharacter":"owl"}"#)?;
+    let newer: Config = serde_json::from_str(r#"{"mascotCharacter":"future-mascot"}"#)?;
     assert_eq!(newer.mascot_character, MascotCharacter::Santa);
     assert_eq!(serde_json::to_value(MascotCharacter::Cat)?, "cat");
     Ok(())

@@ -6,7 +6,7 @@ use windows::core::Result;
 use windows_numerics::Matrix3x2;
 
 use super::{Layout, Painter, View, color, glyph, rect};
-use crate::launchpad::{self, Area, Choice, Heading, ICON, Slot};
+use crate::launchpad::{self, Area, Choice, Slot};
 use crate::search::{Entry, Kind};
 use crate::state::Launch;
 use crate::strings::Strings;
@@ -68,9 +68,9 @@ impl Painter<'_> {
         };
         let shade = match (wallpaper.is_some() || self.look.mirrored, self.look.dark) {
             (true, true) => color(0, 0, 0, self.look.dim),
-            (true, false) => color(255, 255, 255, self.look.dim),
+            (true, false) => color(24, 30, 42, self.look.dim),
             (false, true) => color(16, 18, 24, alpha),
-            (false, false) => color(226, 232, 246, alpha),
+            (false, false) => color(86, 102, 124, alpha),
         };
         // SAFETY: Drawing on the surface of the frame in progress.
         unsafe { self.target.surface.Clear(Some(&shade)) };
@@ -85,129 +85,83 @@ impl Painter<'_> {
             return Ok(());
         }
 
-        // Keep labels legible over detailed wallpapers, independent of how
-        // much dimming the user wants outside the launcher.
-        let frame = launchpad::frame(launch.width, launch.height);
-        let background = if self.look.dark {
-            color(30, 32, 38, 0.90)
-        } else {
-            color(248, 249, 252, 0.94)
-        };
-        self.fill(of(frame.panel), 30.0, background);
-        self.fill(of(frame.divider), 0.0, self.palette.line);
-
-        // What stays put while the pages slide past.
+        // A single backdrop. The field and page indicator stay put during
+        // a turn and are independent of selection and icon updates.
         for &(slot, area) in &launch.screen().cells {
             match slot {
-                Slot::Search => self.draw_pill(view, area),
-                Slot::Page(i) => {
-                    let x = area.left + area.width / 2.0;
-                    let y = area.top + area.height / 2.0;
-                    let (radius, dot) = if i == launch.page {
-                        (7.0, self.palette.text)
-                    } else {
-                        (3.0, self.palette.faint)
-                    };
-                    self.fill(rect(x - radius, y - 3.0, x + radius, y + 3.0), 3.0, dot);
-                }
-                Slot::User => {
-                    let (x, y) = (area.left, area.top + 4.0);
-                    self.fill(rect(x, y, x + 36.0, y + 36.0), 18.0, self.palette.chip);
-                    let initial: String = launch.user.chars().take(1).collect();
-                    self.text(
-                        &initial.to_uppercase(),
-                        &self.formats.label,
-                        rect(x, y, x + 36.0, y + 36.0),
-                        self.palette.text,
+                Slot::Search => self.draw_pill(view, area)?,
+                Slot::Page(index) => {
+                    let x = area.left + area.width * 0.5;
+                    let y = area.top + area.height * 0.5;
+                    let alpha = if index == launch.page { 1. } else { 0.42 };
+                    self.fill(
+                        rect(x - 3.5, y - 2.5, x + 3.5, y + 4.5),
+                        3.5,
+                        color(0, 0, 0, 0.22),
                     );
-                    if area.width > 64.0 {
-                        self.text(
-                            &launch.user,
-                            &self.formats.name,
-                            rect(x + 48.0, y, area.left + area.width, y + 36.0),
-                            self.palette.text,
-                        );
-                    }
+                    self.fill(
+                        rect(x - 3.5, y - 3.5, x + 3.5, y + 3.5),
+                        3.5,
+                        color(255, 255, 255, alpha),
+                    );
                 }
-                Slot::Power => {
-                    self.fill(of(area), area.height / 2.0, self.palette.chip);
-                    self.text("\u{E7E8}", &self.formats.glyph, of(area), self.palette.text);
-                }
-                Slot::Pinned(_) | Slot::Recommended(_) | Slot::App(_) => {}
+                Slot::Pinned(_) | Slot::App(_) => {}
             }
         }
         Ok(())
     }
 
-    /// The apps and files of one page, and any menu open over them, on a layer
-    /// of their own.
     pub(super) fn draw_page(&mut self, view: &View, launch: &Launch) -> Result<()> {
         // SAFETY: Drawing on the surface of the frame in progress.
         unsafe { self.target.surface.Clear(Some(&color(0, 0, 0, 0.0))) };
-        let screen = launch.screen();
-        for &(heading, area) in &screen.headings {
-            let title = match heading {
-                Heading::Pinned => view.strings.pinned,
-                Heading::Recommended => view.strings.recommended,
-                Heading::AllApps => view.strings.all_apps,
-            };
-            self.text(title, &self.formats.section, of(area), self.palette.text);
-        }
         let lifted = launch.hold.map(|(slot, _)| slot);
-        for &(slot, area) in &screen.cells {
-            let selected = launch.selected == Some(slot);
-            // A held app's icon is drawn on a layer of its own.
-            let held = lifted == Some(slot);
-            match slot {
-                Slot::Pinned(_) | Slot::App(_) => {
-                    if let Some(app) = launch.entry(slot) {
-                        let faded = launch.show_hidden && view.hidden.contains(&app.target);
-                        self.draw_app(app, area, selected, held, faded)?;
-                    }
-                }
-                Slot::Recommended(i) => {
-                    if let Some((file, when)) = launch.recommended.get(i) {
-                        self.draw_recent(file, when, area, selected)?;
-                    }
-                }
-                _ => {}
+        for &(slot, area) in &launch.screen().cells {
+            if let Some(app) = launch.entry(slot) {
+                let faded = launch.show_hidden && view.hidden.contains(&app.target);
+                self.draw_app(
+                    app,
+                    area,
+                    launch.selected == Some(slot),
+                    lifted == Some(slot),
+                    faded,
+                )?;
             }
         }
         self.draw_popup(view, launch);
         Ok(())
     }
 
-    /// The empty search field.
-    fn draw_pill(&self, view: &View, area: Area) {
-        self.fill(of(area), area.height / 2.0, self.palette.chip);
-        let (left, top, bottom) = (area.left, area.top, area.top + area.height);
+    fn draw_pill(&self, view: &View, area: Area) -> Result<()> {
+        let field = of(area);
+        self.fill(field, 8., color(0, 0, 0, 0.19));
+        self.outline(field, 8.);
+        let hint = view.strings.search_apps;
+        let width = self
+            .text_width(hint, &self.formats.label)?
+            .min(area.width - 44.);
+        let left = area.left + (area.width - width - 21.) * 0.5;
+        let ink = color(255, 255, 255, 0.86);
         self.text(
             "\u{E721}",
-            &self.formats.glyph,
-            rect(left + 8.0, top, left + 40.0, bottom),
-            self.palette.muted,
+            &self.formats.launch_glyph,
+            rect(left, field.top, left + 16., field.bottom),
+            ink,
         );
         self.text(
-            view.strings.search_apps,
-            &self.formats.name,
-            rect(left + 48.0, top, left + area.width - 12.0, bottom),
-            self.palette.muted,
+            hint,
+            &self.formats.label,
+            rect(left + 20., field.top, left + 22. + width, field.bottom),
+            ink,
         );
-        if view.caret_visible {
-            self.fill(
-                rect(left + 45.0, top + 11.0, left + 46.5, bottom - 11.0),
-                0.0,
-                self.palette.text,
-            );
-        }
+        Ok(())
     }
 
     /// The icon of an app being held.
-    pub(super) fn draw_held(&mut self, app: &Entry, (x, y): (f32, f32)) -> Result<()> {
+    pub(super) fn draw_held(&mut self, app: &Entry, (x, y): (f32, f32), side: f32) -> Result<()> {
         // SAFETY: Drawing on the surface of the frame in progress.
         unsafe { self.target.surface.Clear(Some(&color(0, 0, 0, 0.0))) };
         let (left, top) = (LIFT_ROOM + x, LIFT_ROOM + y);
-        let icon = rect(left, top, left + ICON, top + ICON);
+        let icon = rect(left, top, left + side, top + side);
         self.draw_icon(&launchpad::large(&app.target), icon)?;
         Ok(())
     }
@@ -220,71 +174,48 @@ impl Painter<'_> {
         held: bool,
         faded: bool,
     ) -> Result<()> {
-        let left = area.left + (area.width - ICON) / 2.0;
-        let icon = rect(left, area.top + 10.0, left + ICON, area.top + 10.0 + ICON);
+        let icon = of(area.icon());
         if selected && !held {
-            let around = rect(
-                area.left + 3.0,
-                area.top + 2.0,
-                area.left + area.width - 3.0,
-                area.top + area.height - 2.0,
+            let focus = rect(
+                icon.left - 6.,
+                icon.top - 6.,
+                icon.right + 6.,
+                icon.bottom + 6.,
             );
-            self.fill(around, 16.0, self.palette.highlight);
+            self.fill(
+                focus,
+                (icon.right - icon.left) * 0.27,
+                color(255, 255, 255, 0.21),
+            );
         }
         if !held && !self.draw_icon(&launchpad::large(&app.target), icon)? {
-            self.fill(icon, 16.0, self.palette.chip);
+            self.fill(icon, 14., color(255, 255, 255, 0.18));
             self.text(
                 glyph(Kind::App),
                 &self.formats.glyph,
                 icon,
-                self.palette.text,
+                color(255, 255, 255, 0.92),
             );
         }
         let name = rect(
-            area.left + 6.0,
-            icon.bottom + 6.0,
-            area.left + area.width - 6.0,
-            icon.bottom + 28.0,
+            area.left + 3.,
+            icon.bottom + 4.,
+            area.left + area.width - 3.,
+            icon.bottom + 24.,
         );
-        let ink = if faded {
-            self.palette.faint
-        } else {
-            self.palette.text
-        };
-        self.text(&app.name, &self.formats.label, name, ink);
-        Ok(())
-    }
-
-    fn draw_recent(&mut self, file: &Entry, when: &str, area: Area, selected: bool) -> Result<()> {
-        let (left, top) = (area.left + 8.0, area.top);
-        let right = area.left + area.width - 8.0;
-        if selected {
-            self.fill(
-                rect(left, top, right, top + area.height - 2.0),
-                10.0,
-                self.palette.chip,
-            );
-        }
-        let icon = rect(left + 10.0, top + 10.0, left + 42.0, top + 42.0);
-        if !self.draw_icon(&launchpad::large(&file.target), icon)? {
-            self.text(
-                glyph(Kind::File),
-                &self.formats.glyph,
-                icon,
-                self.palette.text,
-            );
-        }
+        let shadow = rect(name.left, name.top + 1., name.right, name.bottom + 1.);
+        let alpha = if faded { 0.46 } else { 1. };
         self.text(
-            &file.name,
-            &self.formats.name,
-            rect(left + 54.0, top + 5.0, right - 8.0, top + 28.0),
-            self.palette.text,
+            &app.name,
+            &self.formats.label,
+            shadow,
+            color(0, 0, 0, 0.68 * alpha),
         );
         self.text(
-            when,
-            &self.formats.detail,
-            rect(left + 54.0, top + 27.0, right - 8.0, top + 45.0),
-            self.palette.muted,
+            &app.name,
+            &self.formats.label,
+            name,
+            color(255, 255, 255, alpha),
         );
         Ok(())
     }

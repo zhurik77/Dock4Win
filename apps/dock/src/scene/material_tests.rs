@@ -10,15 +10,41 @@ fn menu_strip_has_one_flat_high_contrast_tint_on_every_desktop() {
                     glass,
                     light,
                 });
-                assert_eq!(bar.tint.A, 255);
-                assert!(!bar.glass.has_backdrop() && !bar.lens);
+                assert_eq!(bar.tint.A == 255, !glass.is_translucent());
+                assert_eq!(bar.glass, glass);
+                assert!(!bar.lens && bar.sheen == 0);
                 let channels = [bar.tint.R, bar.tint.G, bar.tint.B];
-                assert!(channels.into_iter().all(|c| if light {
-                    c >= 220
-                } else {
-                    (24..=56).contains(&c)
+                // Bound the contrast even over a completely black/white window.
+                let alpha = u32::from(bar.tint.A);
+                assert!(channels.into_iter().all(|c| {
+                    let base = u32::from(c) * alpha / 255;
+                    if light {
+                        base >= 140
+                    } else {
+                        base + (255 - alpha) <= 116
+                    }
                 }));
             }
+        }
+    }
+}
+
+#[test]
+fn menu_strip_materials_differ_even_when_their_base_palette_matches() {
+    for light in [false, true] {
+        for glass in [Glass::Blurred, Glass::Translucent] {
+            let opacity = |material| {
+                Theme::for_bar(Look {
+                    material,
+                    light,
+                    glass,
+                })
+                .tint
+                .A
+            };
+            assert!(opacity(Material::Clear) < opacity(Material::LiquidGlass));
+            assert!(opacity(Material::LiquidGlass) < opacity(Material::Standard));
+            assert!(opacity(Material::Standard) < opacity(Material::Frosted));
         }
     }
 }
@@ -61,14 +87,17 @@ fn dock_shimmer_waits_for_preferences_and_stops_when_hidden_or_disabled() -> Res
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("missing shimmer"))?;
     assert!(!shimmer.enabled.get());
+    assert!(!shimmer.visual.IsVisible()?);
     scene.set_shimmer_enabled(true);
     scene.set_shimmer_visible(true)?;
     assert_eq!(shimmer.running.get(), animations_enabled());
+    assert_eq!(shimmer.visual.IsVisible()?, shimmer.running.get());
     scene.set_shimmer_visible(false)?;
     assert!(!shimmer.running.get());
     scene.set_shimmer_enabled(false);
     scene.set_shimmer_visible(true)?;
     assert!(!shimmer.running.get());
+    assert!(!shimmer.visual.IsVisible()?);
     Ok(())
 }
 
@@ -84,7 +113,7 @@ fn opaque_bar_drops_the_hidden_host_sample_and_lens() {
         assert_eq!(matched.tint, rgba(9, 14, 21, 255));
         assert!(!matched.lens);
         assert!(!matched.glass.has_backdrop());
-        assert!(!bar.glass.has_backdrop());
+        assert!(bar.glass.has_backdrop());
     }
 }
 
@@ -237,7 +266,7 @@ fn frosted_keeps_the_backdrop_visible_and_its_text_panels_denser() {
         // The icon surface retains at least 40% of its backdrop. The narrow
         // text strip keeps a uniform base for contrast.
         assert!(255 - u16::from(dock.tint.A) >= 102);
-        assert_eq!(bar.tint.A, 255);
+        assert!(bar.tint.A < 255 && bar.tint.A > dock.tint.A);
         assert!(dock.panel_tint.A > dock.tint.A);
         assert_eq!(dock.light, light);
     }
@@ -293,7 +322,7 @@ fn solid_fallback_is_opaque_while_translucent_preserves_explicit_themes_without_
             assert_eq!(bar_alpha.tint, bar_blur.tint);
             assert!(dock_alpha.tint.A < 255);
             assert!(dock_alpha.panel_tint.A < 255);
-            assert_eq!(bar_alpha.tint.A, 255);
+            assert!(bar_alpha.tint.A < 255);
         }
     }
 }

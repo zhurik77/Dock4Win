@@ -85,14 +85,11 @@ pub(super) fn remembered_display(remembered: Option<RECT>, monitors: &[RECT]) ->
 }
 
 fn keeps_notch_opaque(config: &muelle_config::Config) -> bool {
-    config.ultimate
-        && config.nook
-        && config.menu_bar_island
-        && config.menu_bar_island_style == muelle_config::IslandStyle::Notch
+    config.menu_bar_island && config.menu_bar_island_style == muelle_config::IslandStyle::Notch
 }
 
-/// Keep live Nook readings at full opacity on every display. The classic
-/// bar still dims when focus follows a window to another display.
+/// A compact notch stays black on every display. Bars without a notch
+/// can still dim when focus follows a window to another display.
 fn menu_bar_dimmed_on(followed: Option<RECT>, display: RECT, nook: bool) -> bool {
     !nook && followed.is_some_and(|followed| followed != display)
 }

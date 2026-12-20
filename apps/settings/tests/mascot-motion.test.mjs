@@ -49,7 +49,8 @@ function fixture(reduced = false) {
 test("each mascot has several real poses and its own bounded, seamless routine", () => {
   const view = fixture();
   const routines = Object.keys(view.MASCOT_ROUTINES);
-  assert.equal(routines.length, 7);
+  assert.equal(routines.length, 10);
+  for (const id of ["penguin", "redpanda", "owl"]) assert.ok(routines.includes(id));
   const unique = new Set();
   for (const character of routines) {
     const sequence = view.mascotKeyframes(character, 7);
@@ -72,7 +73,7 @@ test("each mascot has several real poses and its own bounded, seamless routine",
       assert.equal(pose.easing, "steps(1, end)");
     }
   }
-  assert.equal(unique.size, 7);
+  assert.equal(unique.size, 10);
 });
 
 test("preview animation pauses offscreen and in hidden Settings, and cleans up on unmount", () => {

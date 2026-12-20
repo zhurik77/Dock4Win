@@ -309,7 +309,7 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
       {failed ? <p className="error" role="alert">{t.searchActionError}</p> : null}
       {search.enabled ? (
         <>
-          <Card title={t.searchGroupAppearance}>
+          <Card title={`Spotlight · ${t.searchGroupAppearance}`}>
             <Row label={t.searchTheme}>
               <Select<SearchTheme>
                 label={t.searchTheme}
@@ -333,7 +333,7 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
                 onChange={(corners) => onChange({ corners })} />
             </Row>
           </Card>
-          <Card title={t.searchGroupWindow}>
+          <Card title={`Spotlight · ${t.searchGroupWindow}`}>
             {toggle("keepQuery", t.searchKeepQuery)}
             {toggle("closeOnBlur", t.searchCloseOnBlur)}
             <Row label={t.searchWidth}>

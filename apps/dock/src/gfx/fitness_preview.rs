@@ -1,6 +1,6 @@
 //! Export the production sprite, lift geometry and Direct2D weight painter.
 use super::*;
-use crate::mascot::{self, Character, Face, workout};
+use crate::mascot::{self, Character, Face, preview_tests::CHARACTERS, workout};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_TARGET,
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_MAP_OPTIONS_READ,
@@ -117,7 +117,7 @@ fn export_mascot_workout_frames() -> Result<()> {
     // Crop the diagnostic tile's empty margins to halve decoded texture memory.
     let (columns, rows, tile_w, tile_h) = (16u32, 9u32, 100u32, 90u32);
     let (atlas_w, atlas_h) = (columns * tile_w, rows * tile_h);
-    let mut atlases = vec![vec![0u8; (atlas_w * atlas_h * 4) as usize]; 7];
+    let mut atlases = vec![vec![0u8; (atlas_w * atlas_h * 4) as usize]; CHARACTERS.len()];
     use windows::Win32::System::WinRT::{
         CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
         DispatcherQueueOptions,
@@ -131,7 +131,7 @@ fn export_mascot_workout_frames() -> Result<()> {
     };
     let gfx = Gfx::new()?;
     let size = D2D_SIZE_U {
-        width: 1008,
+        width: CHARACTERS.len() as u32 * 144,
         height: 136,
     };
     let format = D2D1_PIXEL_FORMAT {
@@ -160,15 +160,7 @@ fn export_mascot_workout_frames() -> Result<()> {
         let target = bitmap(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?;
         let read = bitmap(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?;
         dc.SetTarget(&target);
-        let characters = [
-            Character::Crab,
-            Character::Cat,
-            Character::Fox,
-            Character::Capybara,
-            Character::Mochi,
-            Character::Girl,
-            Character::Santa,
-        ];
+        let characters = CHARACTERS.map(|(_, character)| character);
         for index in 0..=132 {
             dc.BeginDraw();
             dc.SetTransform(&Matrix3x2::translation(0.0, 0.0));
@@ -231,7 +223,7 @@ fn export_mascot_workout_frames() -> Result<()> {
     use std::fmt::Write;
     let mut source =
         String::from("// Generated from the production workout rig and Direct2D painter.\n");
-    let names = ["crab", "cat", "fox", "capybara", "mochi", "girl", "santa"];
+    let names = CHARACTERS.map(|(name, _)| name);
     for (name, rgba) in names.into_iter().zip(atlases) {
         let mut encoder = png::Encoder::new(
             std::fs::File::create(assets.join(format!("{name}-workout.png")))?,
@@ -251,7 +243,11 @@ fn export_mascot_workout_frames() -> Result<()> {
         "\nexport const WORKOUT_ATLAS = {{ columns: {columns}, rows: {rows}, width: {tile_w}, height: {tile_h}, cell: 3, frames: 133, duration: {} }} as const;",
         workout::DURATION.as_millis()
     )?;
-    source.push_str("export const WORKOUT_PREVIEWS = { crab, cat, fox, capybara, mochi, girl, santa } as const;\n");
+    writeln!(
+        source,
+        "export const WORKOUT_PREVIEWS = {{ {} }} as const;",
+        names.join(", ")
+    )?;
     std::fs::write(output.join("mascot-workouts.ts"), source)?;
     Ok(())
 }

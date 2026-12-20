@@ -23,15 +23,12 @@ pub struct Launch {
     pub width: f32,
     pub height: f32,
     pub pinned: Vec<Entry>,
-    /// Files opened lately, each with when.
-    pub recommended: Vec<(Entry, String)>,
     pub apps: Vec<Entry>,
     pub page: usize,
     pub selected: Option<Slot>,
     pub popup: Option<Popup>,
     /// The menu item waiting for a second click.
     pub confirming: Option<usize>,
-    pub user: String,
     /// Hidden apps are listed, to bring them back.
     pub show_hidden: bool,
     /// The app whose icon is off its place on the grid.
@@ -44,7 +41,6 @@ impl Launch {
             self.width,
             self.height,
             self.pinned.len(),
-            self.recommended.len(),
             self.apps.len(),
             self.page,
         )
@@ -61,7 +57,6 @@ impl Launch {
     pub fn entry(&self, slot: Slot) -> Option<&Entry> {
         match slot {
             Slot::Pinned(i) => self.pinned.get(i),
-            Slot::Recommended(i) => self.recommended.get(i).map(|(entry, _)| entry),
             Slot::App(i) => self.apps.get(i),
             _ => None,
         }
@@ -103,7 +98,6 @@ mod tests {
                 width,
                 height,
                 pinned: vec![Entry::new(Kind::App, "Pinned", "pin")],
-                recommended: Vec::new(),
                 apps: (0..100)
                     .map(|i| Entry::new(Kind::App, format!("App {i}"), format!("id{i}")))
                     .collect(),
@@ -111,7 +105,6 @@ mod tests {
                 selected: Some(Slot::Pinned(0)),
                 popup: None,
                 confirming: None,
-                user: String::new(),
                 show_hidden: false,
                 hold: Some((Slot::Pinned(0), Held::Pressed)),
             };

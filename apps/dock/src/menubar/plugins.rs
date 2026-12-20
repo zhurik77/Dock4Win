@@ -23,11 +23,8 @@ const USAGE_PERIOD: Duration = Duration::from_secs(30);
 
 fn codex_allowed(widgets: MenuBarWidgets) -> bool {
     widgets.plugins
-        && widgets.ultimate
-        && widgets.nook
+        && widgets.nook_active()
         && widgets.nook_style != muelle_config::NookStyle::Minimal
-        && widgets.island
-        && widgets.island_style == muelle_config::IslandStyle::Notch
 }
 
 // Neither installing a plugin nor enabling ordinary labels grants access to

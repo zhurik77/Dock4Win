@@ -103,6 +103,36 @@ impl Rig {
                 4.0,
                 0.85,
             ),
+            Character::Penguin => (
+                12.0,
+                [(5.0, 15.0), (19.0, 15.0)],
+                [7.0, 17.0],
+                20.0,
+                15.5,
+                30.0,
+                4.0,
+                1.0,
+            ),
+            Character::RedPanda => (
+                12.0,
+                [(6.0, 15.0), (18.0, 15.0)],
+                [7.0, 17.0],
+                20.0,
+                16.0,
+                30.0,
+                4.0,
+                1.0,
+            ),
+            Character::Owl => (
+                12.0,
+                [(4.5, 14.0), (19.5, 14.0)],
+                [7.0, 17.0],
+                19.5,
+                15.5,
+                30.0,
+                4.0,
+                1.0,
+            ),
             Character::Santa => (
                 12.0,
                 [(6.0, 23.0), (18.0, 23.0)],
@@ -213,6 +243,9 @@ pub(crate) fn hand_color(character: Character) -> Color {
         Character::Mochi => (246, 245, 252),
         Character::Girl => (255, 228, 210),
         Character::Santa => (255, 182, 122),
+        Character::Penguin => (77, 104, 151),
+        Character::RedPanda => (110, 52, 34),
+        Character::Owl => (156, 118, 220),
     };
     Color {
         A: 255,
@@ -421,6 +454,9 @@ mod tests {
             Character::Mochi,
             Character::Girl,
             Character::Santa,
+            Character::Penguin,
+            Character::RedPanda,
+            Character::Owl,
         ] {
             for height in [22.0, 28.0, 36.0] {
                 for scale in [1.0, 1.25, 2.0] {
@@ -473,6 +509,9 @@ mod tests {
             (Character::Mochi, 9.0),
             (Character::Girl, 19.0),
             (Character::Santa, 22.0),
+            (Character::Penguin, 12.0),
+            (Character::RedPanda, 13.0),
+            (Character::Owl, 13.0),
         ] {
             let (columns, rows) = super::super::cells(character);
             for cell in [2.0, 3.0, 4.0, 5.0] {

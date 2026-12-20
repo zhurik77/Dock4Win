@@ -32,8 +32,8 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::Ime::ISC_SHOWUICOMPOSITIONWINDOW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_NEXT, VK_OEM_COMMA,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB, VK_UP,
+    SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_MENU, VK_NEXT,
+    VK_OEM_COMMA, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow,
@@ -218,7 +218,7 @@ struct App {
     pins: Pins,
     /// What Start showed when last read, and the way to read it again.
     start: start::StartView,
-    start_requests: Sender<&'static Strings>,
+    start_requests: Sender<()>,
     start_views: Receiver<start::StartView>,
     /// The dock's pinned apps, suggested to the launcher.
     dock_pins: Vec<String>,
@@ -1089,11 +1089,16 @@ impl App {
         self.max_panel = (room - height(1, 2)).clamp(150.0, MAX_PANEL);
         // Files may have changed since the window was last open.
         self.forget_lookups();
-        self.run_search();
         if launcher {
+            // The empty launcher draws only the app catalogue. Avoid a
+            // separate search for recent documents before its first frame.
+            self.search_dirty = false;
+            self.rows.clear();
+            self.selected = 0;
             self.open_launch(screen_width, screen_height);
             return work;
         }
+        self.run_search();
 
         let (width, height) = self.pixel_size();
         let left = work.left + (work.right - work.left - width) / 2;
@@ -1274,6 +1279,23 @@ impl App {
         if let Some(action) = self.grid_key(key) {
             return action;
         }
+        // Right at the end of a query accepts the displayed suffix. Leave
+        // normal editing, IME composition and grid navigation untouched.
+        if key == VK_RIGHT
+            && !control
+            && !key_down(VK_MENU)
+            && !key_down(VK_SHIFT)
+            && self.composed == 0
+            && self.field.can_complete()
+        {
+            self.ensure_search_current();
+            if let Some(row) = self.rows.get(self.selected)
+                && let Some(suffix) = row.entry.name_suffix(&self.field.text())
+            {
+                self.field.insert(suffix);
+                return self.edited();
+            }
+        }
         match key {
             // The chips change to show their shortcuts.
             VK_CONTROL => Action::Redraw,
@@ -1383,7 +1405,7 @@ impl App {
         if self.launch.is_some() && outside {
             return Action::Hide;
         }
-        if let Some(kind) = self.renderer.chip_at(&self.chips(), x, y) {
+        if let Some(kind) = self.renderer.chip_at(&self.chips(), self.look.width, x, y) {
             return self.narrow(Some(kind));
         }
         match self.row_under(lparam) {
@@ -1491,8 +1513,14 @@ fn show(window: HWND, launcher: bool) {
     }
     if launcher {
         keep_below_dock(window);
+        // The entire composition tree was painted before ShowWindow.
+        // Subsequent icon arrivals invalidate it in the usual way.
+        unsafe {
+            let _ = ValidateRect(Some(window), None);
+        }
+    } else {
+        redraw_now(window);
     }
-    redraw_now(window);
     if animate {
         with_app(|app| app.renderer.animate(true));
     }

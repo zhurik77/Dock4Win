@@ -286,9 +286,10 @@ impl MenuBar {
             && x < self.panel_span.right
             && point.y >= self.bounds.bottom
             && point.y < hit_zones(self.hwnd.0 as isize).panel_bottom;
+        let trigger = self.panel_trigger_span();
         if within_bar
-            && matches!(self.panel, Some(Island::Preview(_)))
-            && (x < self.icon_row_span.left || x >= self.icon_row_span.right)
+            && (self.hover_opened.is_some() || matches!(self.panel, Some(Island::Preview(_))))
+            && (x < trigger.left || x >= trigger.right)
         {
             // A resized, nonactivating HWND can miss a sideways mouse move.
             return self.dismiss_island(gfx);
@@ -299,6 +300,14 @@ impl MenuBar {
             self.hover(gfx, false)?;
         }
         Ok(())
+    }
+
+    fn panel_trigger_span(&self) -> super::Span {
+        match self.panel {
+            Some(Island::Volume | Island::Preview(_)) => self.icon_row_span,
+            Some(Island::Usage) if self.usage_span.width() > 0. => self.usage_span,
+            _ => self.triggers_span,
+        }
     }
 
     /// Leaving the island sideways still stays inside the full-width bar window.
@@ -321,14 +330,8 @@ impl MenuBar {
         }
         let span = if y >= (self.bounds.bottom - self.bounds.top) as f32 {
             self.panel_span
-        } else if matches!(self.panel, Some(Island::Volume | Island::Preview(_))) {
-            // Opened from an icon, not the island: resting on it, or above
-            // its panel, keeps it open; moving along the bar closes it.
-            self.icon_row_span
-        } else if self.panel == Some(Island::Usage) && self.usage_span.width() > 0.0 {
-            self.usage_span
         } else {
-            self.triggers_span
+            self.panel_trigger_span()
         };
         if self.panel.is_some() && (x < span.left || x >= span.right) {
             self.dismiss_island(gfx)?;
@@ -531,6 +534,7 @@ impl MenuBar {
         self.cancel_island_hover();
         self.cancel_panel_close();
         self.panel = Some(island);
+        self.hover_opened = Some(island);
         self.update_status_tip(x, y);
         let mut track = TRACKMOUSEEVENT {
             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -540,7 +544,13 @@ impl MenuBar {
         };
         // SAFETY: `track` describes our live window.
         unsafe { TrackMouseEvent(&mut track)? };
-        if matches!(island, Island::Preview(_)) {
+        if matches!(island, Island::Preview(_))
+            || self.look.as_ref().is_some_and(|look| match island {
+                Island::Music => look.track.is_some(),
+                Island::Usage => look.usage_enabled,
+                _ => false,
+            })
+        {
             return self.rebuild_preview(gfx);
         }
         self.refresh(gfx)
@@ -618,15 +628,17 @@ impl MenuBar {
     }
 
     pub fn dismiss_island(&mut self, gfx: &Gfx) -> Result<()> {
+        // Moving from one trigger to another can overlap the first popup's
+        // closing animation. Do not restart the new dwell timer at every move.
+        if self.panel_exit.is_some() {
+            return Ok(());
+        }
         self.cancel_island_hover();
         self.cancel_progress();
         self.release_volume(None)?;
         self.release_library_scroll(gfx, None)?;
         self.release_library_search(gfx, None)?;
         if self.panel.is_none() || self.holds_notice() {
-            return Ok(());
-        }
-        if self.panel_exit.is_some() {
             return Ok(());
         }
         if matches!(self.panel, Some(Island::Preview(_))) {

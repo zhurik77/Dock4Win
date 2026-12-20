@@ -40,12 +40,9 @@ const USUAL: [&str; 10] = [
     "Microsoft.Paint_8wekyb3d8bbwe!App",
 ];
 
-/// How many apps of the list, after the pinned ones, show on the first page.
-const FIRST_PAGE: usize = 48;
-
 /// One notch of a mouse wheel.
 const NOTCH: i32 = 120;
-const TURN_PAUSE: Duration = Duration::from_millis(260);
+const TURN_PAUSE: Duration = Duration::from_millis(170);
 
 /// Whether `launcher` (and optional `mirror` behind it) must be repositioned
 /// to stay strictly below the lowest visible topmost Dock window.
@@ -163,22 +160,20 @@ impl App {
             width,
             height,
             pinned: Vec::new(),
-            recommended: self.start.recent.clone(),
             apps: Vec::new(),
             page: 0,
             selected: None,
             popup: None,
             confirming: None,
-            user: self.start.user.clone(),
             show_hidden: false,
             hold: None,
         });
         self.list_apps();
     }
 
-    /// Asks for Start's pins and recent files again.
+    /// Asks for Start's pins again.
     pub(super) fn read_start(&mut self) {
-        let _ = self.start_requests.send(self.strings);
+        let _ = self.start_requests.send(());
     }
 
     /// What Start shows has been read: the launcher shows it if open.
@@ -186,18 +181,15 @@ impl App {
         let Some(view) = self.start_views.try_iter().last() else {
             return Action::None;
         };
-        if self.start.unchanged(&view) {
+        if self.start == view {
             return Action::None;
         }
         self.start = view;
-        let Some(launch) = &mut self.launch else {
+        if self.launch.is_none() {
             self.preload_icons();
             return Action::None;
-        };
-        launch.recommended = self.start.recent.clone();
-        launch.user.clone_from(&self.start.user);
-        self.list_apps();
-        Action::Redraw
+        }
+        self.relist()
     }
 
     /// Reads the icons of the launcher's first page before it is first opened,
@@ -236,23 +228,19 @@ impl App {
         self.icons_requested.retain(|key| stays(key));
     }
 
-    /// The icons seen on opening: the recommended files, the pinned apps and
-    /// the start of the list.
+    /// Warm a single page before the monitor and its scale are known.
     fn first_page_icons(&self) -> Vec<String> {
         let pinned = self.pinned_entries(&self.catalog);
-        let visible = |app: &&Entry| !self.hidden.contains(&app.target);
+        let mut seen = HashSet::new();
         pinned
             .iter()
-            .filter(visible)
-            .take(16)
-            .chain(self.catalog.iter().filter(visible).take(FIRST_PAGE))
-            .chain(self.start.recent.iter().map(|(entry, _)| entry))
+            .chain(self.catalog.iter())
+            .filter(|app| !self.hidden.contains(&app.target) && seen.insert(app.target.as_str()))
+            .take(launchpad::MAX_CELLS)
             .map(|entry| launchpad::large(&entry.target))
             .collect()
     }
 
-    /// The apps under "Pinned": Start's own, as Start shows them, unless the
-    /// user has chosen others.
     fn pinned_entries(&self, apps: &[Entry]) -> Vec<Entry> {
         let suggested: Vec<String> = self.start.pins.clone().unwrap_or_else(|| {
             self.dock_pins
@@ -415,23 +403,6 @@ impl App {
                 self.request_page_icons();
                 Action::Redraw
             }
-            Some(Slot::User) => Action::Open("ms-settings:yourinfo".into()),
-            Some(Slot::Power) => {
-                launch.confirming = None;
-                launch.hold = None;
-                launch.popup = Some(Popup {
-                    items: vec![
-                        Choice::Lock,
-                        Choice::Sleep,
-                        Choice::SignOut,
-                        Choice::Restart,
-                        Choice::ShutDown,
-                    ],
-                    at: (x, y - 8.0),
-                    hovered: None,
-                });
-                Action::Redraw
-            }
             Some(slot) => self.open_slot(slot),
             // As in Launchpad, a click on the background closes it.
             None => Action::Hide,
@@ -492,20 +463,21 @@ impl App {
     fn grid_item(&self, x: f32, y: f32) -> Option<Vec<Choice>> {
         let launch = self.launch.as_ref()?;
         let Some(slot) = launch.screen().at(x, y) else {
-            // Away from everything: the way to what has been hidden.
-            return (launch.show_hidden || !self.hidden.is_empty())
-                .then(|| vec![Choice::ShowHidden(!launch.show_hidden)]);
+            let mut items = Vec::new();
+            if launch.show_hidden || !self.hidden.is_empty() {
+                items.push(Choice::ShowHidden(!launch.show_hidden));
+            }
+            items.extend([
+                Choice::AccountSettings,
+                Choice::Lock,
+                Choice::Sleep,
+                Choice::SignOut,
+                Choice::Restart,
+                Choice::ShutDown,
+            ]);
+            return Some(items);
         };
-        if slot == Slot::User {
-            return Some(vec![Choice::AccountSettings, Choice::Lock, Choice::SignOut]);
-        }
         let entry = launch.entry(slot)?;
-        // A recommended entry is Windows' shortcut to a file; the options are
-        // for the file itself.
-        if matches!(slot, Slot::Recommended(_)) {
-            let file = shell::file_behind(&entry.target);
-            return Some(self.choices(file.as_deref().unwrap_or(&entry.target), "", false));
-        }
         Some(self.choices(&entry.target, &entry.name, true))
     }
 
@@ -587,10 +559,11 @@ impl App {
                 if let Some(launch) = &mut self.launch {
                     let pinned = launch.pinned.iter().any(|e| e.target == target);
                     self.pins.set(&launch.pinned, &target, !pinned);
-                    launch.selected = None;
+                    if !pinned {
+                        launch.page = 0;
+                    }
                 }
-                self.list_apps();
-                return Action::Redraw;
+                return self.relist();
             }
             Choice::Open(target) => {
                 if self.config.learn {

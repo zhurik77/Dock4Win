@@ -15,7 +15,7 @@ use windows::Win32::Foundation::{HMODULE, HWND, POINT};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateDevice, ID2D1DeviceContext, ID2D1RenderTarget,
 };
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
 };
@@ -27,12 +27,12 @@ use windows::core::{Interface, Result, h};
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
 /// How long the launcher takes to come and go, in milliseconds.
-pub const APPEAR_MS: u32 = 220;
-pub const LEAVE_MS: u32 = 150;
+pub const APPEAR_MS: u32 = 165;
+pub const LEAVE_MS: u32 = 115;
 /// How much larger the launcher is when it starts to appear.
 const ZOOM: f32 = 1.07;
 /// How long one of the launcher's pages takes to slide into place.
-const SLIDE_MS: u32 = 560;
+const SLIDE_MS: u32 = 225;
 /// A held app sinks to this size, then springs up past `LIFTED`.
 const PRESSED: f32 = 0.88;
 const SPRUNG: f32 = 1.13;
@@ -69,12 +69,11 @@ impl Surface {
         let compositor = Compositor::new()?;
         // SAFETY: D3D writes only to the output slot, and the devices are kept
         // alive by the graphics device made from them.
-        let graphics = unsafe {
+        let create_graphics = |driver| unsafe {
             let mut d3d = None;
-            // Drawn in software, as the dock does, to hold less memory.
             D3D11CreateDevice(
                 None,
-                D3D_DRIVER_TYPE_WARP,
+                driver,
                 HMODULE::default(),
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 None,
@@ -87,8 +86,12 @@ impl Surface {
             let d2d = D2D1CreateDevice(&dxgi, None)?;
             compositor
                 .cast::<ICompositorInterop>()?
-                .CreateGraphicsDevice(&d2d)?
+                .CreateGraphicsDevice(&d2d)
         };
+        // At desktop resolution even a hover can involve millions of pixels.
+        // Fall back to the software rasterizer in a VM or a remote session.
+        let graphics = create_graphics(D3D_DRIVER_TYPE_HARDWARE)
+            .or_else(|_| create_graphics(D3D_DRIVER_TYPE_WARP))?;
         let layer = || -> Result<Layer> {
             Ok(Layer {
                 drawing: graphics.CreateDrawingSurface(
@@ -333,7 +336,7 @@ impl Surface {
         beside.SetScalarParameter(h!("gap"), towards * travel)?;
         incoming.StartAnimation(h!("Offset.X"), &beside)?;
         let fade = compositor.CreateExpressionAnimationWithExpression(h!(
-            "Clamp(1.0 - Abs(this.Target.Offset.X) / travel, 0.0, 1.0)"
+            "Clamp((1.0 - Abs(this.Target.Offset.X) / travel) * 4.0, 0.0, 1.0)"
         ))?;
         fade.SetScalarParameter(h!("travel"), travel)?;
         incoming.StartAnimation(h!("Opacity"), &fade)?;

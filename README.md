@@ -35,7 +35,7 @@ Dock4Win hides the Windows taskbar while running. A fresh install enables startu
 
 ## Spotlight
 
-Press **Win+S** and start typing an app name. For example, type `paint` and press **Enter** to open Paint. If it is already running, Spotlight brings its window forward.
+Press **Win+S** and start typing an app name. For example, type `paint` and press **Enter** to open Paint. If it is already running, Spotlight brings its window forward. When a completion appears, press **→** at the end of the query to accept it. Use **↑** and **↓** to select a result.
 
 ![Spotlight finds Paint by application name](assets/screenshots/spotlight-app.png)
 
@@ -65,6 +65,8 @@ Spotlight opens on the monitor under the pointer by default. Change its key in *
 
 ![Launchpad app grid over blurred wallpaper](assets/screenshots/launchpad.png)
 
+[See the portrait layout](assets/screenshots/launchpad-portrait.png)
+
 Choose the behavior you want under **Search → Search style**.
 
 | Mode | Tap **Win** | Press **Win+S** with the default shortcut |
@@ -73,6 +75,8 @@ Choose the behavior you want under **Search → Search style**.
 | Launchpad | App grid | Left available to Windows |
 | Both | App grid | Spotlight |
 
+Pinned apps come first. Landscape displays fit up to seven columns and five rows. Portrait displays fit up to five columns and seven rows. The grid adjusts to the available height on smaller screens.
+
 The dock’s Start button also opens the grid in Launchpad and Both modes. Type to search, use **Page Up / Page Down** to change pages, or select an app with the arrow keys and press **Enter**. Right-click an app to pin or hide it. **Ctrl+Esc** opens Windows Start.
 
 The grid stays centered on portrait and landscape screens. **Blur wallpaper** works independently of Spotlight transparency. Launchpad reuses a static Windows wallpaper preview for up to a minute between openings. Turn blur off to see live wallpaper motion.
@@ -80,6 +84,8 @@ The grid stays centered on portrait and landscape screens. **Blur wallpaper** wo
 ## Set up your desktop
 
 Start with **Appearance → Dock4Win** to enable the extra desktop controls. Alternatively, pick **macOS · Clean** or **macOS · Work** in **Appearance**. Work enables system stats and window previews. Both presets turn off music, AI usage and weather. They preserve your mascot choice and visibility. **Undo profile** is available until Settings closes.
+
+Try a theme, then choose **Restore look** in the same window to undo changes to sizes, colors and the notch. Pins and keyboard shortcuts stay intact. If the menu bar matches the maximized window, turn off window tinting to see the selected theme.
 
 Changes save automatically. Check the status at the top of Settings. If a save fails, choose **Retry** before closing the window.
 
@@ -101,9 +107,9 @@ Right-click a running app to keep it in the dock, open another window or locate 
 
 ### Mascot
 
-Open **Settings → Mascot**, the second item in the sidebar. Choose one of seven characters, then enable the switch to show it on the dock. You can keep it visible when the pointer is over the dock and set break reminders. Type a character’s name in Settings search to get back here.
+Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten characters, including the penguin, red panda and owl, then enable the switch to show it on the dock. You can keep it visible when the pointer is over the dock and set break reminders. Type a character’s name in Settings search to get back here.
 
-![Mascot settings and the seven available characters](assets/screenshots/mascot.png)
+![Mascot settings and the ten available characters](assets/screenshots/mascot.png)
 
 ### One notch for music, system stats and Codex
 

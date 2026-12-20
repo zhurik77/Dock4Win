@@ -34,7 +34,7 @@ fn hover_at(zones: &[Zone], x: f32) -> Option<(f32, f32)> {
         );
         // The entire black notch is an action. A rounded highlight below it
         // would leak through the curved corners and look like an outline.
-        (menu && action != Action::Ultimate("nook") && x >= left && x < right)
+        (menu && !matches!(action, Action::Ultimate("nook" | "control")) && x >= left && x < right)
             .then_some((left, right))
     })
 }
@@ -124,7 +124,11 @@ pub(super) fn clock_label(line: &str) -> bool {
 /// island is off, keep only the gap after the application name.
 pub(super) fn status_limit(look: &Look, width: f32, left_end: f32) -> f32 {
     let min = left_end + (ITEM_GAP * look.scale).round();
-    if !look.widgets.island {
+    if !look.widgets.island
+        || (look.widgets.island_style == super::IslandStyle::Bubble
+            && look.track.is_none()
+            && !look.active_providers.any())
+    {
         return min;
     }
     let logical = width / look.scale;
@@ -288,7 +292,7 @@ impl MenuBar {
             ink: if look.light { Ink::Dark } else { Ink::Light },
         };
         let middle = (look.screen.right - look.screen.left) as f32 / 2.0;
-        let style = if look.widgets.nook {
+        let style = if look.widgets.nook_active() {
             look.widgets.nook_style
         } else {
             muelle_config::NookStyle::Full
@@ -300,6 +304,7 @@ impl MenuBar {
         let mut readings_drawn = unified || style == muelle_config::NookStyle::Minimal;
         if look.widgets.island
             && !unified
+            && look.widgets.island_style == super::IslandStyle::Notch
             && self.triggers_span.width() <= 0.0
             && let Some(mut span) = reserve_notch(gaps, middle, row.scale, look.monitor.is_some())
         {
@@ -309,21 +314,26 @@ impl MenuBar {
             if !readings_drawn && let Some(lines) = &look.monitor {
                 readings_drawn = row.readings(lines, span, true)?;
             }
-            self.zones.push((
-                span.left,
-                span.right,
-                Action::Ultimate(if look.widgets.nook { "nook" } else { "control" }),
-            ));
+            self.zones
+                .push((span.left, span.right, Action::Ultimate("control")));
         }
         let titles = menu_titles(look.language);
+        // A left-aligned notch or separate AI capsule can occupy the first
+        // gap. Continue after it, preserving the left-to-right menu order.
+        let mut title_gap = 0;
+        let gap = row.px(ITEM_GAP);
         for (title, panel) in titles
             .into_iter()
             .zip(["windows", "mission", "spaces", "settings"])
         {
             let item = gfx.text_brush_sized(title, row.scale, 13.0, false, row.ink)?;
-            if let Some(x) =
-                super::plugins::place_label(&mut gaps[..1], item.width, row.px(ITEM_GAP))
+            if let Some(offset) = gaps[title_gap..]
+                .iter()
+                .position(|(left, right)| right - left >= item.width + 2. * gap)
             {
+                title_gap += offset;
+                let x = gaps[title_gap].0 + gap;
+                gaps[title_gap].0 = x + item.width;
                 row.label(&item, x)?;
                 self.zones.push((
                     x - row.px(HIT_SLOP),

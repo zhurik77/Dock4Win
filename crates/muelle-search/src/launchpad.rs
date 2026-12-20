@@ -1,6 +1,5 @@
-//! The full-screen launcher: what it lists and where everything goes. The
-//! sections are those of the Start menu (Pinned, Recommended, All apps, the
-//! user and the power button) in the shape of macOS's Launchpad.
+//! Full-screen application grid. The same geometry drives drawing, keyboard
+//! navigation, pointer targeting and drag previews at any monitor scale.
 
 use std::path::{Path, PathBuf};
 
@@ -14,24 +13,8 @@ pub fn large(target: &str) -> String {
 
 pub const LARGE: &str = "large|";
 
-pub const ICON: f32 = 52.0;
-const CELL_WIDTH: f32 = 140.0;
-const CELL_HEIGHT: f32 = 96.0;
-const MAX_COLUMNS: usize = 8;
-const MAX_ROWS: usize = 6;
-pub const INSET: f32 = 16.0;
-const SEARCH_WIDTH: f32 = 400.0;
-const SEARCH_HEIGHT: f32 = 40.0;
-const HEADER: f32 = 26.0;
-const RECOMMENDED_HEIGHT: f32 = 52.0;
-/// Reserve space for the menu bar and the dock, also on short displays.
-const TOP: f32 = 40.0;
-const DOCK: f32 = 106.0;
-const FOOTER: f32 = 44.0;
-const ABOVE_GRID: f32 = INSET + SEARCH_HEIGHT + 12.0;
-const BELOW_GRID: f32 = 8.0 + FOOTER + 12.0;
-/// The most the user's name takes, its picture included.
-const USER_WIDTH: f32 = 320.0;
+pub const MAX_CELLS: usize = 7 * 5;
+
 const POPUP_WIDTH: f32 = 300.0;
 const POPUP_ROW: f32 = 36.0;
 pub const POPUP_PADDING: f32 = 6.0;
@@ -40,11 +23,8 @@ pub const POPUP_PADDING: f32 = 6.0;
 pub enum Slot {
     Search,
     Pinned(usize),
-    Recommended(usize),
     App(usize),
     Page(usize),
-    User,
-    Power,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,18 +41,24 @@ impl Area {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heading {
-    Pinned,
-    Recommended,
-    AllApps,
+impl Area {
+    pub fn icon(&self) -> Area {
+        let side = ((self.height - 30.) * 0.88)
+            .min(self.width * 0.63)
+            .clamp(1., 108.)
+            .round();
+        Area {
+            left: self.left + (self.width - side) * 0.5,
+            top: self.top + ((self.height - side - 26.) * 0.5).max(0.),
+            width: side,
+            height: side,
+        }
+    }
 }
 
-/// One page of the launcher.
 #[derive(Default)]
 pub struct Screen {
     pub cells: Vec<(Slot, Area)>,
-    pub headings: Vec<(Heading, Area)>,
     pub pages: usize,
 }
 
@@ -94,8 +80,7 @@ impl Screen {
     /// Where the arrow keys go from `from`: the nearest thing that can be
     /// opened in the direction `(dx, dy)`.
     pub fn neighbour(&self, from: Option<Slot>, dx: i32, dy: i32) -> Option<Slot> {
-        let openable =
-            |slot: &Slot| matches!(slot, Slot::Pinned(_) | Slot::Recommended(_) | Slot::App(_));
+        let openable = |slot: &Slot| matches!(slot, Slot::Pinned(_) | Slot::App(_));
         let Some(area) = from.and_then(|slot| self.area(slot)) else {
             return self.cells.iter().map(|&(s, _)| s).find(openable);
         };
@@ -119,208 +104,100 @@ impl Screen {
 }
 
 pub struct Frame {
-    pub panel: Area,
     pub search: Area,
-    pub divider: Area,
+    grid: Area,
+    dots_top: f32,
     columns: usize,
+    rows: usize,
 }
 
 impl Frame {
-    /// The results painter reserves eight DIPs above its search field.
     pub fn results_top(&self) -> f32 {
-        self.search.top - 8.0
+        self.search.top - 8.
+    }
+
+    fn cell(&self, index: usize) -> Area {
+        let pitch_x = self.grid.width / self.columns as f32;
+        let pitch_y = self.grid.height / self.rows as f32;
+        let width = (pitch_x - 4.).clamp(1., 195.);
+        let height = (pitch_y - 2.).clamp(1., 154.);
+        Area {
+            left: self.grid.left
+                + (index % self.columns) as f32 * pitch_x
+                + (pitch_x - width) * 0.5,
+            top: self.grid.top + (index / self.columns) as f32 * pitch_y + (pitch_y - height) * 0.5,
+            width,
+            height,
+        }
     }
 }
 
-/// Keep the same frame on every page, including a mostly empty last page.
-/// All coordinates are in DIPs, so portrait and high-DPI screens share a limit.
+/// Keep every page anchored, including the last one. Reserve the menu bar
+/// and dock in logical units, then adapt only when cells would overlap.
 pub fn frame(width: f32, height: f32) -> Frame {
-    let columns = (((width - 2.0 * INSET) / CELL_WIDTH) as usize).clamp(1, MAX_COLUMNS);
-    let wide = columns as f32 * CELL_WIDTH + 2.0 * INSET;
-    // At very high scaling, give up some outer margin before clipping a row.
-    let available = height - TOP - DOCK;
-    let chrome = ABOVE_GRID + HEADER + BELOW_GRID;
-    let tall = available.clamp(chrome + CELL_HEIGHT, chrome + MAX_ROWS as f32 * CELL_HEIGHT);
-    let panel = Area {
-        left: (width - wide) / 2.0,
-        top: (TOP + (available - tall) / 2.0).max(0.0),
-        width: wide,
-        height: tall,
+    let (cols, rows) = if width < height { (5, 7) } else { (7, 5) };
+    let search_width = (width - 32.).clamp(1., 236.);
+    let search = Area {
+        left: (width - search_width) * 0.5,
+        top: (height * 0.055).clamp(36., 106.),
+        width: search_width,
+        height: 30.,
     };
-    let search_width = SEARCH_WIDTH.min(wide - 2.0 * INSET);
-    Frame {
-        panel,
-        columns,
-        search: Area {
-            left: (width - search_width) / 2.0,
-            top: panel.top + INSET,
-            width: search_width,
-            height: SEARCH_HEIGHT,
-        },
-        divider: Area {
-            left: panel.left + 2.0 * INSET,
-            top: panel.top + tall - BELOW_GRID,
-            width: wide - 4.0 * INSET,
-            height: 1.0,
-        },
-    }
-}
-
-struct Section {
-    top: f32,
-    columns: usize,
-    row_height: f32,
-    count: usize,
-}
-
-impl Section {
-    fn fit(top: f32, bottom: f32, columns: usize, row_height: f32, items: usize) -> Self {
-        let rows = ((bottom - top - HEADER) / row_height).max(0.0) as usize;
-        Self {
-            top,
-            columns,
-            row_height,
-            count: items.min(rows * columns),
-        }
-    }
-
-    fn end(&self) -> f32 {
-        if self.count == 0 {
-            return self.top;
-        }
-        self.top + HEADER + self.count.div_ceil(self.columns) as f32 * self.row_height
-    }
-
-    fn add(
-        &self,
-        screen: &mut Screen,
-        frame: &Frame,
-        title: Heading,
-        slot: impl Fn(usize) -> Slot,
-    ) {
-        if self.count == 0 {
-            return;
-        }
-        let header = Area {
-            top: self.top,
-            height: HEADER,
-            ..frame.divider
-        };
-        screen.headings.push((title, header));
-        let width = (frame.panel.width - 2.0 * INSET) / self.columns as f32;
-        screen.cells.extend((0..self.count).map(|i| {
-            let area = Area {
-                left: frame.panel.left + INSET + (i % self.columns) as f32 * width,
-                top: self.top + HEADER + (i / self.columns) as f32 * self.row_height,
-                width,
-                height: self.row_height,
-            };
-            (slot(i), area)
-        }));
-    }
-}
-
-/// Lays out page `page` on a screen `width` by `height`.
-pub fn screen(
-    width: f32,
-    height: f32,
-    pinned: usize,
-    recommended: usize,
-    apps: usize,
-    page: usize,
-) -> Screen {
-    let frame = frame(width, height);
-    let columns = frame.columns;
-    let top = frame.panel.top + ABOVE_GRID;
-    let bottom = frame.divider.top;
-    let rows = if height < 860.0 { 1 } else { 2 };
-    let recent_columns = ((columns as f32 * CELL_WIDTH / 252.0) as usize).clamp(1, 3);
-
-    let pins = Section::fit(
+    let gap = (height * 0.026).clamp(8., 56.);
+    let dock = (height * 0.103).clamp(54., 116.);
+    let dots_top = height - dock - 24.;
+    let top = search.top + search.height + gap;
+    let wide = (width * 0.84).min(cols as f32 * 314.);
+    let grid = Area {
+        left: (width - wide) * 0.5,
         top,
-        bottom,
-        columns,
-        CELL_HEIGHT,
-        pinned.min(rows * columns),
-    );
-    let recent = Section::fit(
-        pins.end(),
-        bottom,
-        recent_columns,
-        RECOMMENDED_HEIGHT,
-        recommended.min(rows * recent_columns),
-    );
-    // On a small screen the first page may hold only pins and recent files.
-    let first = Section::fit(recent.end(), bottom, columns, CELL_HEIGHT, apps);
-    let later = Section::fit(top, bottom, columns, CELL_HEIGHT, apps);
-    let capacity = later.count.max(columns);
-    let pages = 1 + (apps - first.count).div_ceil(capacity);
-    let page = page.min(pages - 1);
-
-    let mut screen = Screen {
-        pages,
-        cells: Vec::with_capacity(MAX_ROWS * columns + 12),
-        headings: Vec::with_capacity(3),
+        width: wide,
+        height: (dots_top - gap - top).max(1.),
     };
-    screen.cells.push((Slot::Search, frame.search));
-    if page == 0 {
-        pins.add(&mut screen, &frame, Heading::Pinned, Slot::Pinned);
-        recent.add(&mut screen, &frame, Heading::Recommended, Slot::Recommended);
-        first.add(&mut screen, &frame, Heading::AllApps, Slot::App);
-    } else {
-        let start = first.count + (page - 1) * capacity;
-        let section = Section {
-            count: (apps - start).min(capacity),
-            ..later
-        };
-        section.add(&mut screen, &frame, Heading::AllApps, |i| {
-            Slot::App(start + i)
-        });
+    Frame {
+        search,
+        grid,
+        dots_top,
+        columns: ((wide / 106.) as usize).clamp(1, cols),
+        rows: ((grid.height / 88.) as usize).clamp(1, rows),
     }
-    let footer = Area {
-        top: bottom + 8.0,
-        height: FOOTER,
-        ..frame.divider
-    };
-    add_footer(&mut screen, footer, page);
-    screen
 }
 
-/// Window the page dots around the active page. Even thousands of apps
-/// cannot push a dot outside the frame or over an account/power button.
-fn add_footer(screen: &mut Screen, row: Area, page: usize) {
-    let dot = 22.0;
-    let room = ((row.width - 2.0 * (FOOTER + INSET)) / dot) as usize;
-    let dots = if screen.pages > 1 {
-        screen.pages.min(room).min(9)
-    } else {
-        0
-    };
-    let start = page.saturating_sub(dots / 2).min(screen.pages - dots);
-    let from = row.left + (row.width - dots as f32 * dot) / 2.0;
-    screen.cells.extend((0..dots).map(|i| {
-        let place = Area {
-            left: from + i as f32 * dot,
-            top: row.top + (FOOTER - dot) / 2.0,
-            width: dot,
-            height: dot,
+/// Pins and the alphabetic catalogue share a single sequence. Extra pins
+/// flow onto later pages without making any other application unreachable.
+pub fn screen(width: f32, height: f32, pinned: usize, apps: usize, page: usize) -> Screen {
+    let frame = frame(width, height);
+    let capacity = frame.columns * frame.rows;
+    let total = pinned + apps;
+    let pages = total.div_ceil(capacity).max(1);
+    let page = page.min(pages - 1);
+    let first = page * capacity;
+    let mut cells = Vec::with_capacity(capacity + 10);
+    cells.push((Slot::Search, frame.search));
+    for i in first..(first + capacity).min(total) {
+        let slot = if i < pinned {
+            Slot::Pinned(i)
+        } else {
+            Slot::App(i - pinned)
         };
-        (Slot::Page(start + i), place)
-    }));
-    let user = Area {
-        width: (from - row.left - INSET).clamp(FOOTER, USER_WIDTH),
-        height: FOOTER,
-        ..row
-    };
-    let power = Area {
-        left: row.left + row.width - FOOTER,
-        width: FOOTER,
-        height: FOOTER,
-        ..row
-    };
-    screen
-        .cells
-        .extend([(Slot::User, user), (Slot::Power, power)]);
+        cells.push((slot, frame.cell(i - first)));
+    }
+    if pages > 1 {
+        let count = pages.min(9);
+        let start = page.saturating_sub(count / 2).min(pages - count);
+        let pitch = (width / count as f32).min(20.);
+        let left = (width - count as f32 * pitch) * 0.5;
+        for i in 0..count {
+            let area = Area {
+                left: left + i as f32 * pitch,
+                top: frame.dots_top,
+                width: pitch,
+                height: 24.,
+            };
+            cells.push((Slot::Page(start + i), area));
+        }
+    }
+    Screen { cells, pages }
 }
 
 /// A small menu: the power choices, or what can be done with an item.
@@ -519,205 +396,88 @@ impl Hidden {
     }
 }
 
-/// The files opened lately, newest first, from Windows' own Recent folder.
-/// Resolves shortcuts, so it runs on a thread with COM initialized.
-pub fn recent_files(limit: usize) -> Vec<Entry> {
-    let Some(folder) = std::env::var_os("APPDATA") else {
-        return Vec::new();
-    };
-    let folder = Path::new(&folder).join(r"Microsoft\Windows\Recent");
-    let Ok(listing) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut links: Vec<_> = listing
-        .filter_map(|item| {
-            let item = item.ok()?;
-            let path = item.path();
-            let name = path.file_name()?.to_str()?.strip_suffix(".lnk")?;
-            // Shortcuts to folders and pages have no file extension.
-            Path::new(name).extension()?;
-            let changed = item.metadata().ok()?.modified().ok()?;
-            Some((
-                changed,
-                name.to_string(),
-                path.to_string_lossy().into_owned(),
-            ))
-        })
-        .collect();
-    links.sort_by_key(|link| std::cmp::Reverse(link.0));
-    links
-        .into_iter()
-        // As Start, only files still there: programs also leave shortcuts
-        // to pages and to their own links here.
-        .filter(|(_, _, path)| crate::shell::file_behind(path).is_some())
-        .take(limit)
-        .map(|(_, name, path)| Entry::new(Kind::File, name, path))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn empty_catalog_and_stale_page_keep_search_at_the_same_position() {
-        let empty = screen(1440.0, 2560.0, 0, 0, 0, 11);
-        assert_eq!(empty.pages, 1);
-        assert_eq!(empty.cells.len(), 3);
-        assert_eq!(empty.neighbour(None, 1, 0), None);
-        assert_eq!(empty.at(0.0, 0.0), None);
-        let last = screen(1440.0, 2560.0, 0, 0, 49, 11);
-        assert_eq!(last.pages, 2);
-        assert_eq!(last.area(Slot::Search), empty.area(Slot::Search));
-        assert_eq!(last.neighbour(None, 1, 0), Some(Slot::App(48)));
-    }
-
-    #[test]
-    fn portrait_pages_remain_compact_and_centered() {
-        let (width, height) = (2160.0 / 1.25, 3840.0 / 1.25);
-        for page in [0, 1, 4] {
-            let laid = screen(width, height, 12, 6, 250, page);
-            let (Some(search), Some(power), Some(user)) = (
-                laid.area(Slot::Search),
-                laid.area(Slot::Power),
-                laid.area(Slot::User),
-            ) else {
-                panic!("missing launcher controls");
-            };
-            let margin = height - power.top - power.height;
-            assert!((search.top - margin).abs() <= 80.0);
-            assert!(power.top + power.height - search.top < 1000.0);
-            let heading = laid.headings[0].1;
-            assert_eq!(user.left, heading.left);
-            assert_eq!(power.left + power.width, heading.left + heading.width);
-            let icons = laid
-                .cells
-                .iter()
-                .filter(|(slot, _)| matches!(slot, Slot::App(_) | Slot::Pinned(_)))
-                .count();
-            assert!((1..=48).contains(&icons));
-        }
-    }
-
-    #[test]
-    fn results_below_the_search_field_have_the_same_origin_on_every_monitor() {
-        for (width, height) in [(1728., 3072.), (3072., 1728.), (1280., 720.)] {
-            let layout = frame(width, height);
-            assert_eq!(layout.results_top() + 8.0, layout.search.top);
-            assert!(layout.results_top() + layout.search.height < height);
-        }
-    }
-
-    #[test]
-    fn every_visible_cell_can_be_clicked_even_with_many_pages() {
-        for (width, height) in [
-            (320.0, 360.0),
-            (683.0, 384.0),
-            (640.0, 480.0),
-            (800.0, 600.0),
-            (1366.0, 768.0),
-            (3840.0, 2160.0),
+    fn classic_grid_uses_uniform_rows_across_pin_boundary() {
+        for (w, h, cols) in [
+            (1280., 720., 7),
+            (1920., 1080., 7),
+            (3072., 1728., 7),
+            (1728., 3072., 5),
+            (720., 1280., 5),
         ] {
-            let pages = screen(width, height, 12, 6, 2000, 0).pages;
-            for page in [0, pages / 2, pages - 1] {
-                let laid = screen(width, height, 12, 6, 2000, page);
-                assert!(laid.area(Slot::Page(page)).is_some());
-                let frame = frame(width, height);
-                assert_eq!(laid.area(Slot::Search), Some(frame.search));
-                assert!(
-                    laid.cells
-                        .iter()
-                        .filter(|(s, _)| matches!(s, Slot::Page(_)))
-                        .count()
-                        <= 9
-                );
-                for &(slot, a) in &laid.cells {
-                    if matches!(slot, Slot::App(_) | Slot::Pinned(_) | Slot::Recommended(_)) {
-                        assert!(a.top + a.height <= frame.divider.top);
-                    }
-                    assert!(a.left >= 0.0 && a.left + a.width <= width);
-                    assert!(a.top >= 0.0 && a.top + a.height <= height);
+            let grid = screen(w, h, 3, 68, 0);
+            assert_eq!(grid.pages, 3);
+            assert_eq!(grid.neighbour(None, 1, 0), Some(Slot::Pinned(0)));
+            assert_eq!(
+                grid.neighbour(Some(Slot::Pinned(2)), 1, 0),
+                Some(Slot::App(0))
+            );
+            assert_eq!(
+                grid.neighbour(Some(Slot::Pinned(0)), 0, 1),
+                Some(Slot::App(cols - 3))
+            );
+            let first = grid.area(Slot::Pinned(0)).unwrap();
+            let next = screen(w, h, 3, 68, 1);
+            assert_eq!(next.area(Slot::App(32)), Some(first));
+            assert_eq!(next.area(Slot::Search), grid.area(Slot::Search));
+            let stale = screen(w, h, 3, 68, 999);
+            assert_eq!(stale.area(Slot::App(67)), Some(first));
+            assert_eq!(stale.at(2., h / 2.), None);
+        }
+    }
+
+    #[test]
+    fn empty_catalog_keeps_just_the_search_field() {
+        let grid = screen(1200., 900., 0, 0, 42);
+        assert_eq!(grid.pages, 1);
+        assert_eq!(grid.cells.len(), 1);
+        assert_eq!(grid.neighbour(None, 1, 0), None);
+        let search = grid.area(Slot::Search).unwrap();
+        assert_eq!(search.top - 8., frame(1200., 900.).results_top());
+        assert_eq!(search.left * 2. + search.width, 1200.);
+    }
+
+    #[test]
+    fn all_applications_are_clickable_exactly_once_even_when_pins_overflow() {
+        for (w, h) in [
+            (320., 360.),
+            (683., 384.),
+            (800., 600.),
+            (1366., 768.),
+            (1728., 3072.),
+            (3840., 2160.),
+        ] {
+            let mut shown = Vec::new();
+            for page in 0..screen(w, h, 44, 934, 0).pages {
+                let grid = screen(w, h, 44, 934, page);
+                assert!(grid.area(Slot::Page(page)).is_some());
+                for &(slot, a) in &grid.cells {
+                    assert!(
+                        a.top >= 0.
+                            && a.left >= 0.
+                            && a.left + a.width <= w
+                            && a.top + a.height <= h
+                    );
                     assert_eq!(
-                        laid.at(a.left + a.width / 2.0, a.top + a.height / 2.0),
+                        grid.at(a.left + a.width * 0.5, a.top + a.height * 0.5),
                         Some(slot)
                     );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn twelve_pins_take_two_rows_and_the_footer_stays_above_the_dock() {
-        let overlap = |a: &Area, b: &Area| {
-            a.left < b.left + b.width
-                && b.left < a.left + a.width
-                && a.top < b.top + b.height
-                && b.top < a.top + a.height
-        };
-        for (width, height) in [(1920.0, 1080.0), (1280.0, 720.0), (800.0, 600.0)] {
-            let laid = screen(width, height, 12, 6, 137, 0);
-            let pins: Vec<&Area> = laid
-                .cells
-                .iter()
-                .filter(|(slot, _)| matches!(slot, Slot::Pinned(_)))
-                .map(|(_, area)| area)
-                .collect();
-            if height >= 860.0 {
-                assert_eq!(pins.len(), 12);
-                assert!(pins[11].top > pins[0].top, "a second row");
-            } else {
-                assert!(pins.iter().all(|pin| pin.top == pins[0].top), "one row");
-            }
-            let place = |wanted: Slot| {
-                laid.cells
-                    .iter()
-                    .find(|(slot, _)| *slot == wanted)
-                    .map(|(_, area)| *area)
-            };
-            let (Some(user), Some(power)) = (place(Slot::User), place(Slot::Power)) else {
-                panic!("no footer");
-            };
-            for footer in [user, power] {
-                // The dock takes the bottom of the screen, below the dots.
-                assert!(
-                    footer.top + footer.height <= height - DOCK,
-                    "{width}x{height}"
-                );
-                for (slot, area) in &laid.cells {
-                    if !matches!(slot, Slot::User | Slot::Power) {
-                        assert!(!overlap(&footer, area), "{slot:?} at {width}x{height}");
+                    match slot {
+                        Slot::App(i) => shown.push(i + 44),
+                        Slot::Pinned(i) => shown.push(i),
+                        _ => continue,
                     }
+                    let icon = a.icon();
+                    assert!(icon.width > 0. && icon.top + icon.height + 22. <= a.top + a.height);
+                    assert_eq!(grid.at(icon.left, icon.top), Some(slot));
                 }
             }
+            assert_eq!(shown, (0..978).collect::<Vec<_>>());
         }
-    }
-
-    #[test]
-    fn every_app_gets_a_place_on_exactly_one_page() {
-        for (width, height) in [(1920.0, 1080.0), (1280.0, 720.0), (800.0, 600.0)] {
-            let pages = screen(width, height, 8, 6, 137, 0).pages;
-            let mut seen = Vec::new();
-            for page in 0..pages {
-                let laid = screen(width, height, 8, 6, 137, page);
-                for (slot, area) in laid.cells {
-                    assert!(area.left >= 0.0 && area.left + area.width <= width);
-                    if let Slot::App(i) = slot {
-                        seen.push(i);
-                    }
-                }
-            }
-            assert_eq!(seen, (0..137).collect::<Vec<_>>(), "{width}x{height}");
-        }
-    }
-
-    #[test]
-    fn arrows_move_between_neighbours() {
-        let laid = screen(1920.0, 1080.0, 8, 6, 40, 0);
-        let first = laid.neighbour(None, 1, 0);
-        assert_eq!(first, Some(Slot::Pinned(0)));
-        assert_eq!(laid.neighbour(first, 1, 0), Some(Slot::Pinned(1)));
-        assert_eq!(laid.neighbour(first, -1, 0), first);
-        assert_eq!(laid.neighbour(first, 0, 1), Some(Slot::Recommended(0)));
     }
 
     #[test]

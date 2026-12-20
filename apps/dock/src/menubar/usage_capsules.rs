@@ -140,9 +140,9 @@ pub(super) fn usage_groups(
     let c = &gfx.compositor;
     let scale = look.scale;
     let px = |v: f32| (v * scale).round();
-    let light = look.light && !(notch && super::notch::active(look));
+    let light = look.light && !notch;
     let ink = if light { Ink::Dark } else { Ink::Light };
-    let gauge = look.widgets.usage_gauge;
+    let gauge = look.widgets.effective_gauge();
     let mut groups = Vec::with_capacity(providers.len());
     for (provider, usage, accent) in providers {
         let percent = usage.main_window().map(|window| window.used_percent);
@@ -377,7 +377,6 @@ impl MenuBar {
         let Some(start) = place_beside(total, room, ideal, island, gap) else {
             return Ok(());
         };
-        self.usage_anchors.clear();
         let mut left = start;
         for (index, group) in providers.chunks(per_capsule).enumerate() {
             let span = Span {
@@ -390,7 +389,7 @@ impl MenuBar {
                 let first = index * per_capsule;
                 let shown = &groups[first..first + group.len()];
                 draw_groups(gfx, &content, geometry.width, height, shown, between)?
-            } else if look.widgets.usage_gauge == UsageGauge::Ring {
+            } else if look.widgets.effective_gauge() == UsageGauge::Ring {
                 draw_ring_usage(
                     gfx,
                     &content,
@@ -403,7 +402,7 @@ impl MenuBar {
                 draw_bubble_usage(gfx, &content, geometry, height, group)?
             };
             if each
-                && look.widgets.usage_gauge == UsageGauge::Border
+                && look.widgets.effective_gauge() == UsageGauge::Border
                 && let Some((_, usage, accent)) = group.first()
             {
                 let percent = usage.main_window().map(|window| window.used_percent);

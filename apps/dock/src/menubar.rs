@@ -44,6 +44,8 @@ mod window;
 mod island_tests;
 #[cfg(test)]
 mod mascot_tests;
+#[cfg(test)]
+mod settings_tests;
 
 use anyhow::Result;
 use muelle_config::{
@@ -284,7 +286,7 @@ pub struct MenuBarWidgets {
     pub nook: bool,
     pub nook_style: muelle_config::NookStyle,
     pub island_style: IslandStyle,
-    /// Expand the music or AI usage island on hover (`Config::menu_bar_island_hover_expand`).
+    /// Expand native titles, Nook, music and usage on hover.
     pub island_hover_expand: bool,
     /// Recent output levels in the compact music trigger (`Config::menu_bar_music_visualizer`).
     pub music_visualizer: bool,
@@ -329,6 +331,32 @@ pub struct MenuBarWidgets {
     pub island_cover_tint: bool,
     /// Media and AI usage popups use the same deep dark surface as the island.
     pub island_dark_popups: bool,
+}
+
+impl MenuBarWidgets {
+    /// A saved Nook choice is dormant while another island style is active.
+    fn nook_active(self) -> bool {
+        self.ultimate && self.island && self.nook && self.island_style == IslandStyle::Notch
+    }
+
+    fn monitor_columns(self) -> usize {
+        use muelle_config::NookStyle;
+        match (self.nook_active(), self.nook_style) {
+            (true, NookStyle::Minimal) => 0,
+            (true, NookStyle::Compact) => 2,
+            _ => 4,
+        }
+    }
+
+    fn effective_gauge(self) -> UsageGauge {
+        if self.usage_gauge == UsageGauge::Border
+            && !(self.usage_separate && self.usage_grouping == UsageGrouping::Capsules)
+        {
+            UsageGauge::Classic
+        } else {
+            self.usage_gauge
+        }
+    }
 }
 
 impl Default for MenuBarWidgets {
@@ -996,6 +1024,9 @@ pub struct MenuBar {
     panel: Option<Island>,
     /// Island trigger the pointer is dwelling on while waiting for `ISLAND_HOVER_TIMER`.
     hover_island: Option<Island>,
+    /// Stop a hover-opened popup when the preference is turned off, leaving
+    /// explicitly clicked players and their keyboard focus alone.
+    hover_opened: Option<Island>,
     /// Retained container visual for the expanded island popup, used for smooth
     /// GPU-composited open, switch, and close animations.
     panel_visual: Option<ContainerVisual>,

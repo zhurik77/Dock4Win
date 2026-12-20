@@ -533,6 +533,7 @@ impl MenuBar {
         }
 
         self.island_hits.clear();
+        self.usage_anchors.clear();
         self.volume_controls = None;
         self.progress_controls = None;
         self.usage_viewport = None;
@@ -679,12 +680,12 @@ impl MenuBar {
             ..screen
         };
         if let Some(drag) = &self.nook_drag {
-            let music = if look.widgets.ultimate && look.widgets.nook && !self.holds_notice() {
-                self.island_hits.as_slice()
+            let (zones, music) = if look.widgets.nook_active() && !self.holds_notice() {
+                (self.zones.as_slice(), self.island_hits.as_slice())
             } else {
-                &[]
+                (&[][..], &[][..])
             };
-            drag.update(self.bounds, &self.zones, music);
+            drag.update(self.bounds, zones, music);
         }
         self.scale = scale;
         let clickable_height = if self.panel_span.width() > 0.0 {
@@ -1041,7 +1042,7 @@ impl MenuBar {
                             groups.as_deref().unwrap_or_default(),
                             between,
                         )?,
-                        _ if look.widgets.usage_gauge == UsageGauge::Ring => draw_ring_usage(
+                        _ if look.widgets.effective_gauge() == UsageGauge::Ring => draw_ring_usage(
                             gfx,
                             &content,
                             geometry,

@@ -293,8 +293,7 @@ pub struct Config {
     /// The mascot comes out for moments worth it (an AI plan resetting or
     /// running out, the charger, energy saver).
     pub mascot: bool,
-    /// Which one: Claude's crab by default, the cat, the fox, the capybara,
-    /// the mochi or the girl.
+    /// Chosen character, kept even while the companion is disabled.
     pub mascot_character: MascotCharacter,
     /// Keep a lively companion on the visible Dock between events, visiting
     /// the menu bar now and then. On by default; does not prevent automatic

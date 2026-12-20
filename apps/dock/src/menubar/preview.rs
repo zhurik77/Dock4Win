@@ -17,6 +17,10 @@ type Zone = (f32, f32, Action);
 type Command = (&'static str, &'static str);
 type Rect = (f32, f32, f32, f32);
 
+pub(super) fn attaches(target: &str, widgets: super::MenuBarWidgets) -> bool {
+    target == "nook" && widgets.nook_active() && widgets.island_merged
+}
+
 const PAD: f32 = 6.;
 const ROW: f32 = 33.;
 
@@ -196,8 +200,10 @@ impl Canvas<'_> {
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join("   ·   ")
-        } else if let Some(lines) = &look.monitor {
-            lines.join("     ")
+        } else if let Some(lines) = &look.monitor
+            && look.widgets.monitor_columns() > 0
+        {
+            lines[..look.widgets.monitor_columns()].join("     ")
         } else {
             super::clock::long_date()
         };
@@ -266,7 +272,12 @@ impl MenuBar {
         };
         let size = desired.min(width);
         let x = ((left + right - size) / 2.).round().clamp(0., width - size);
-        let y = if nook { height } else { height + px(PANEL_GAP) };
+        let attached = attaches(target, look.widgets);
+        let y = if attached {
+            height
+        } else {
+            height + px(PANEL_GAP)
+        };
         let bottom = height + px(PANEL_GAP) + px(look.panel_height());
         let background = match (nook, canvas.light) {
             (true, _) => rgba(0, 0, 0, 255),
@@ -284,7 +295,7 @@ impl MenuBar {
             background,
             None,
         )?;
-        if nook {
+        if attached {
             // Join the mask to the expansion without covering the artwork.
             let inset = px(15.).min((right - left) / 3.);
             add_rounded_box(
@@ -298,6 +309,8 @@ impl MenuBar {
                 background,
                 None,
             )?;
+        }
+        if nook {
             canvas.nook(self, look, (x, y, x + size, bottom))?;
         } else {
             for (i, cmd) in menu(target, look.language).into_iter().enumerate() {
