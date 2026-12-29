@@ -10,19 +10,16 @@ type Destination = (String, Option<(i32, i32)>);
 #[derive(Default)]
 pub struct Panel(Mutex<String>, requests::Requests<Destination>);
 
+fn nook_page(page: &str) -> bool {
+    matches!(page, "nook" | "nook-files" | "nook-media" | "nook-ai")
+}
+
 fn valid(page: &str) -> bool {
-    matches!(
-        page,
-        "control"
-            | "notifications"
-            | "windows"
-            | "spaces"
-            | "plugins"
-            | "settings"
-            | "nook"
-            | "nook-files"
-            | "nook-media"
-    )
+    nook_page(page)
+        || matches!(
+            page,
+            "control" | "notifications" | "windows" | "spaces" | "plugins" | "settings" | "bluetooth" | "wifi"
+        )
 }
 
 pub fn route(app: &AppHandle, args: &[String]) -> bool {
@@ -91,7 +88,7 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
         config.label = "center".into();
         config.title = "Dock4Win".into();
         config.center = false;
-        let nook = matches!(page, "nook" | "nook-files" | "nook-media");
+        let nook = nook_page(page);
         config.width = if nook { 570. } else { 420. };
         config.height = if nook { 334. } else { 630. };
         config.focus = page != "nook-files";
@@ -99,6 +96,9 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
         config.min_height = None;
         config.resizable = false;
         config.always_on_top = true;
+        // Each glass control is its own region. A rectangular window shadow
+        // would reveal the transparent gaps between controls.
+        config.shadow = false;
         config.skip_taskbar = true;
         config.visible = false;
         WebviewWindowBuilder::from_config(app, &config)
@@ -109,8 +109,8 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
         .and_then(|(x, y)| system::monitor_at(POINT { x, y }))
         .or_else(system::primary_monitor)
     {
-        let (x, y, w, h) = if matches!(page, "nook" | "nook-files" | "nook-media") {
-            nook_bounds(&screen)
+        let (x, y, w, h) = if nook_page(page) {
+            nook_bounds(&screen, super::get_config().menu_bar_island_position, point)
         } else {
             bounds(&screen)
         };
@@ -128,13 +128,31 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
     Ok(())
 }
 
-fn nook_bounds(m: &system::Monitor) -> (i32, i32, i32, i32) {
+fn nook_bounds(
+    m: &system::Monitor,
+    position: muelle_config::IslandPosition,
+    point: Option<(i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    use muelle_config::IslandPosition;
     let px = |n: f32| (n * m.scale).round() as i32;
     let w = px(570.).min(m.work_right - m.work_left).max(1);
-    let x = (m.screen.left + (m.screen.right - m.screen.left - w) / 2)
-        .max(m.work_left)
-        .min(m.work_right - w);
-    let y = (m.screen.top + px(28.)).max(m.work_top);
+    let mid = m.screen.left + (m.screen.right - m.screen.left) / 2;
+    // Clicks in the strip or in its preview anchor the expanded panel.
+    // Opening from Settings instead uses the configured side of this display.
+    let from_bar = point.filter(|(_, y)| (m.screen.top..=m.screen.top + px(170.)).contains(y));
+    let anchor = match position {
+        IslandPosition::Left => from_bar
+            .filter(|(x, _)| *x < mid)
+            .map_or(m.work_left + w / 2, |(x, _)| x),
+        IslandPosition::Right => from_bar
+            .filter(|(x, _)| *x > mid)
+            .map_or(m.work_right - w / 2, |(x, _)| x),
+        _ => mid,
+    };
+    let x = (anchor - w / 2).clamp(m.work_left, (m.work_right - w).max(m.work_left));
+    let y = (m.screen.top + px(28.))
+        .max(m.work_top)
+        .min(m.work_bottom - 1);
     (x, y, w, px(334.).min(m.work_bottom - y).max(1))
 }
 

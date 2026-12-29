@@ -3,8 +3,9 @@ import { CREDIT, PRODUCT } from "./brand";
 import { Spectrum } from "./Spectrum";
 import { useEffect, useState } from "react";
 import { NookFiles, NookMedia } from "./NookModules";
+import { AiPanel } from "./AiPanel";
 
-const modules = ["home", "media", "files", "timer", "note"] as const;
+const modules = ["home", "media", "files", "timer", "note", "ai"] as const;
 type Module = typeof modules[number];
 type Page = "control" | "notifications" | "plugins" | "windows" | "settings";
 export type NookProps = {
@@ -13,6 +14,7 @@ export type NookProps = {
   go: (page: Page) => void;
   filesRequest?: number;
   musicRequest?: number;
+  aiRequest?: number;
 };
 
 const storageKey = "muelle.nook.v1";
@@ -96,10 +98,11 @@ export function playPause(timer: Timer, now: number): Timer {
 
 const clock = (s: number) => [Math.floor(s / 60), s % 60].map(n => String(n).padStart(2, "0")).join(":");
 const names = (ru: boolean): Record<Module, string> => ru
-  ? { home: "Сегодня", media: "Музыка", files: "Файлы", timer: "Таймер", note: "Заметка" }
-  : { home: "Today", media: "Media", files: "Files", timer: "Timer", note: "Note" };
+  ? { home: "Сегодня", media: "Музыка", files: "Файлы", timer: "Таймер", note: "Заметка", ai: "ИИ" }
+  : { home: "Today", media: "Media", files: "Files", timer: "Timer", note: "Note", ai: "AI" };
 
 const paths = {
+  ai: "M10 3c0 6 2 9 8 9-6 0-8 3-8 9 0-6-2-9-8-9 6 0 8-3 8-9ZM19 2v6m-3-3h6m-3 11v5m-2.5-2.5h5",
   home: "M5 3h4q2 0 2 2v4q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM15 4h6v6h-6zM4 15h6v6H4zM15 15h6v6h-6z",
   media: "M9 17V6l11-3v12M9 10l11-3m-11 10a3.5 2.8 0 1 1-7 1 3.5 2.8 0 0 1 7-1Zm11-2a3.5 2.8 0 1 1-7 1 3.5 2.8 0 0 1 7-1Z",
   files: "M2 7q0-3 3-3h4l3 3h7q3 0 3 3v7q0 3-3 3H5q-3 0-3-3ZM2 10h20",
@@ -208,24 +211,28 @@ function Customize({ ru, prefs, edit }: Shared) {
   })}</div>;
 }
 
-export function Nook({ ru, close, go, filesRequest, musicRequest }: NookProps) {
+export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: NookProps) {
   const [prefs, setPrefs] = useState(load);
   const [now, setNow] = useState(Date.now);
   const [editing, configure] = useState(false);
   const [incoming, setIncoming] = useState<Module|null>(
-    filesRequest ? "files" : musicRequest ? "media" : null
+    filesRequest ? "files" : musicRequest ? "media" : aiRequest ? "ai" : null
   );
   const [error, setError] = useState("");
+  const active = incoming ?? prefs.active;
+  const timing = prefs.timer.deadline !== null && prefs.timer.deadline > now && !prefs.hidden.includes("timer");
   useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    if (editing || (active !== "home" && !timing)) return;
+    setNow(Date.now());
+    const tick = window.setInterval(() => setNow(Date.now()), timing ? 1000 : 10000);
     return () => window.clearInterval(tick);
-  }, []);
+  }, [active, timing, editing]);
   useEffect(() => {
-    if (filesRequest || musicRequest) {
+    if (filesRequest || musicRequest || aiRequest) {
       configure(false);
-      setIncoming(filesRequest ? "files" : "media");
+      setIncoming(filesRequest ? "files" : musicRequest ? "media" : "ai");
     } else setIncoming(null);
-  }, [filesRequest, musicRequest]);
+  }, [filesRequest, musicRequest, aiRequest]);
 
   const edit: Edit = patch => {
     const next = { ...prefs, ...patch };
@@ -238,7 +245,6 @@ export function Nook({ ru, close, go, filesRequest, musicRequest }: NookProps) {
     }
   };
   const labels = names(ru);
-  const active = incoming ?? prefs.active;
   const select = (m: Module) => {
     // A native drop can reveal a hidden shelf for this visit only.
     if (prefs.hidden.includes(m)) return;
@@ -257,7 +263,17 @@ export function Nook({ ru, close, go, filesRequest, musicRequest }: NookProps) {
   const notice = prefs.timer.deadline !== null && left === 0;
   return <main className="nook" lang={ru ? "ru" : "en"}>
     <header>
-      <nav aria-label={ru ? "Модули" : "Modules"}>
+      <nav aria-label={ru ? "Модули" : "Modules"} onKeyDown={event => {
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-module]"));
+        const index = tabs.indexOf(event.target as HTMLButtonElement);
+        if (index < 0) return;
+        const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        tabs[next].focus();
+      }}>
         {prefs.order.filter(m => !prefs.hidden.includes(m) || m === active).map(m => {
           const selected = !editing && active === m;
           return <button key={m} data-module={m} title={labels[m]} aria-label={labels[m]}
@@ -277,6 +293,7 @@ export function Nook({ ru, close, go, filesRequest, musicRequest }: NookProps) {
         active === "home" ? <Today {...shared} now={now} go={go} mission={mission}/> :
         active === "media" ? <Spectrum ru={ru}><NookMedia ru={ru}/></Spectrum> :
         active === "files" ? <NookFiles ru={ru}/> :
+        active === "ai" ? <AiPanel ru={ru} settings={() => go("settings")}/> :
         active === "timer" ? <Focus {...shared} now={now}/> :
         <textarea maxLength={noteLimit} value={prefs.note} aria-label={labels.note} autoFocus
           placeholder={ru ? "Быстрая заметка…" : "Quick note…"}

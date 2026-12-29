@@ -235,7 +235,9 @@ export function NookMedia({ru}:Props) {
 
   useEffect(()=>{
     void send("read");
-    const id=window.setInterval(()=>void send("read"),2500);
+    const id=window.setInterval(()=>{
+      if (!document.hidden && document.hasFocus()) void send("read");
+    },2500);
     return ()=>{++sequence.current;active.current=null;window.clearInterval(id);};
   },[]);
 

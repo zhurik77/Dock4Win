@@ -16,6 +16,7 @@ const load = runInThisContext("(function(require,module,exports){" + code + "\n}
 function instance(mocks = {}) {
   const mod = { exports: {} };
   const imports = { "./NookModules": { NookFiles: "files", NookMedia: "media" },
+    "./AiPanel": { AiPanel: "ai-panel" },
     "./brand":{PRODUCT:"Dock4Win",CREDIT:"Powered by MacUniverse IT"},
     "./Spectrum":{Spectrum:"spectrum"}, ...mocks };
   load(id => imports[id] ?? require(id), mod, mod.exports);
@@ -26,13 +27,13 @@ const { parsePrefs, moveModule, toggleModule, secondsLeft, playPause } = instanc
 test("saved modules are a complete, unique order, with at least one visible tab", () => {
   const defaults = parsePrefs(null);
   assert.deepEqual(defaults, parsePrefs("<garbage>"));
-  assert.deepEqual(defaults.order, ["home", "media", "files", "timer", "note"]);
+  assert.deepEqual(defaults.order, ["home", "media", "files", "timer", "note", "ai"]);
   const reading = parsePrefs(JSON.stringify({
     order: ["note", "note", "iamnotamodule", "timer"],
     hidden: ["files", "timer", "timer", false], active: "timer", note: "x".repeat(9000),
     timer: { duration: -11, remaining: 10000000, deadline: 9e15 },
   }));
-  assert.deepEqual(reading.order, ["note", "timer", "home", "media", "files"]);
+  assert.deepEqual(reading.order, ["note", "timer", "home", "media", "files", "ai"]);
   assert.deepEqual(reading.hidden, ["timer", "files"]);
   assert.equal(reading.active, "note");
   assert.equal(reading.note.length, 2000);
@@ -51,7 +52,7 @@ test("reordering and hiding never mutate the original or strand the current tab"
   const next = toggleModule(updated, "home");
   assert.equal(next.active, "media");
   assert.deepEqual(toggleModule(next, "home").hidden, []);
-  const single = ["media", "timer", "note"].reduce(toggleModule, next);
+  const single = ["media", "timer", "note", "ai"].reduce(toggleModule, next);
   assert.deepEqual(toggleModule(single, "files"), single);
 });
 
@@ -80,9 +81,9 @@ function* elements(node) {
   }
 }
 
-function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0 } = {}) {
+function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0, ai=0 } = {}) {
   const actions = [], states = [], effects = [], cleanups = [];
-  let i, tree, interval, data = initial, request = files;
+  let i, tree, interval = null, data = initial, request = files;
   const saved = globalThis.window;
   globalThis.window = {
     localStorage: {
@@ -115,7 +116,7 @@ function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0
   const last = [];
   function render() {
     i = effects.length = 0;
-    tree = [...elements(Nook({ ...props, filesRequest: request, musicRequest:music }))];
+    tree = [...elements(Nook({ ...props, filesRequest: request, musicRequest:music, aiRequest:ai }))];
     effects.forEach(({ effect, deps }, n) => {
       if (last[n] && deps?.every((d, j) => Object.is(d, last[n][j]))) return;
       last[n] = deps;
@@ -139,9 +140,20 @@ function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0
       return item.onClick();
     },
     drop() { request++; render(); },
-    tick() { interval(); },
+    ticking() { render(); return interval !== null; },
+    tick() { render(); interval(); },
   };
 }
+
+test("native AI route opens once without changing the saved note or visibility", t => {
+  const ui = fixture(t, { initial: JSON.stringify({ active: "note", hidden: ["ai"], note: "keep me" }), ai: 1 });
+  assert.ok(ui.firstRender.some(n => n.type === "ai-panel"));
+  assert.equal(ui.ticking(), false);
+  ui.click("Today");
+  assert.equal(ui.ticking(), true);
+  assert.deepEqual(ui.data().hidden, ["ai"]);
+  assert.equal(ui.data().note, "keep me");
+});
 
 test("native file hover never mounts the remembered spectrum, even on first paint",t=>{
   const ui=fixture(t,{initial:JSON.stringify({active:"media"}),files:1});

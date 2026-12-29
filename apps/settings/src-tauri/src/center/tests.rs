@@ -15,11 +15,27 @@ fn nook_is_centered_on_the_selected_monitor() {
         work_bottom: -60,
         scale: 1.25,
     };
-    let (x, y, w, h) = nook_bounds(&m);
+    use muelle_config::IslandPosition::*;
+    let (x, y, w, h) = nook_bounds(&m, Center, None);
     assert!((2 * x + w + 1600).abs() <= 1);
     assert!(y >= -870 && y + h <= -60);
     assert!(valid("nook"));
     assert!(valid("nook-media"));
+    assert!(valid("nook-ai"));
+    assert!(!valid("nook-ai?cmd=unsafe"));
+    assert_eq!(nook_bounds(&m, Auto, None), (x, y, w, h));
+    let left = nook_bounds(&m, Left, Some((-1590, -891)));
+    let right = nook_bounds(&m, Right, Some((-10, -891)));
+    assert!(left.0 >= m.work_left && left.0 < x && right.0 > x && right.0 + w <= m.work_right);
+    assert_eq!(
+        nook_bounds(&m, Right, Some((-1500, -350))),
+        nook_bounds(&m, Right, None)
+    );
+    let narrow = system::Monitor {
+        work_left: -320,
+        ..m
+    };
+    assert_eq!(nook_bounds(&narrow, Left, None).2, 320);
     assert!(!valid("nook-media?file=unsafe"));
 }
 
@@ -27,6 +43,8 @@ fn nook_is_centered_on_the_selected_monitor() {
 fn page_requests_are_allowlisted() {
     for name in [
         "control",
+        "bluetooth",
+        "wifi",
         "windows",
         "notifications",
         "plugins",
@@ -35,7 +53,15 @@ fn page_requests_are_allowlisted() {
     ] {
         assert!(valid(name));
     }
-    for name in ["", "file://secret", "windows?x", "../", "control\n"] {
+    for name in [
+        "",
+        "file://secret",
+        "windows?x",
+        "../",
+        "control\n",
+        "wifi?join=1",
+        "bluetooth?pair=1",
+    ] {
         assert!(!valid(name));
     }
 }

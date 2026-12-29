@@ -12,10 +12,11 @@ const file = new URL("../src/Center.tsx",import.meta.url);
 const {code} = await transformWithEsbuild(readFileSync(file,"utf8"),"Center.tsx",{format:"cjs",jsx:"automatic"});
 const mod = {exports:{}};
 const load=runInThisContext("(function(require,module,exports){" + code + "\n})",{filename:fileURLToPath(file)});
-load((id) => id.startsWith(".") || id.startsWith("@tauri") ? {} : require(id),mod,mod.exports);
+load((id) => id==="./NookModules" ? {NookMedia:"media-panel"} : id==="./MemoryPanel" ? {MemoryPanel:"memory-panel"} :
+  id.startsWith(".") || id.startsWith("@tauri") ? {} : require(id),mod,mod.exports);
 const { isPage, networkName, level, ControlTiles } = mod.exports;
 test("the notch is separate from the center tabs and accepts only known routes",()=>{
-  for (const target of ["nook","nook-files","nook-media"]) {
+  for (const target of ["nook","nook-files","nook-media","nook-ai"]) {
     assert.equal(isPage(target),false);
     assert.equal(mod.exports.isNook(target),true);
   }
@@ -45,7 +46,11 @@ test("control tiles route to the system and show real, escaped labels",()=>{
     const props = {ru, snapshot:{cpu:0,ram:78,down:"220 KB/s",up:"0 KB/s",battery:null,network:"Ethernet",plugins:["UTC 17:05", "<script>"]}, act:(k)=>invoked.push(k)};
     const tree=ControlTiles(props);
     const html=renderToStaticMarkup(tree);
-    assert.ok(html.includes("Ethernet") && html.includes("220 KB/s") && html.includes("78%"));
+    assert.ok(html.includes("Ethernet") && html.includes("220 KB/s"));
+    assert.match(html, /<memory-panel[^>]*ram="78"/);
+    assert.match(html, /<media-panel/);
+    assert.equal(html.match(/data-glass=""/g)?.length,8);
+    assert.match(html, /class="cc-connectivity" role="group"[^>]+>.*?data-action="network".*?data-action="bluetooth"/);
     assert.ok(!html.includes("<script>"));
     assert.ok(html.includes("UTC 17:05"));
     assert.ok(!renderToStaticMarkup(ControlTiles({...props,snapshot:null})).includes("undefined"));
@@ -91,22 +96,33 @@ function fixture(t) {
     "./NotificationCenter":{NotificationCenter:"news"},
     "./Nook":{Nook:"nook"},
     "./brand":{PRODUCT:"Dock4Win",CREDIT:"Powered by MacUniverse IT"},
-    "./NookModules":{addNookFiles:async paths=>{calls.push(["shelf",paths]);return true;}},
+    "./NookModules":{NookMedia:"media-panel",addNookFiles:async paths=>{calls.push(["shelf",paths]);return true;}},
+    "./Brightness":{Brightness:"brightness-control"},
+    "./Connections":{Connections:"connections"},
+    "./surfaces":{watchSurfaces:()=>undefined},
     "@tauri-apps/api/webview":{getCurrentWebview:()=>({onDragDropEvent:async cb=>{
       handlers.drop=cb;
       return ()=>delete handlers.drop;
     }})},
     "./PluginCatalog":{PluginCatalog:"catalog"},
+    "./MemoryPanel":{MemoryPanel:"memory-panel"},
     "./Spaces":{Spaces:"spaces"},
   };
   const globals={window:globalThis.window,document:globalThis.document};
   globalThis.window={
-    addEventListener:(name,cb)=>{handlers[name]=cb;},
+    addEventListener:(name,cb)=>{
+      if(name==="blur" && !handlers.centerBlur) handlers.centerBlur=cb;
+      handlers[name]=cb;
+    },
     removeEventListener:name=>delete handlers[name],
     setTimeout(cb){refresh=cb;return 1;},
     clearTimeout(){refresh=undefined;},
   };
-  globalThis.document={documentElement:{},hasFocus:()=>false,querySelector:()=>null};
+  globalThis.document={
+    documentElement:{},hasFocus:()=>true,querySelector:()=>null,
+    addEventListener:(name,cb)=>{handlers[name]=cb;},
+    removeEventListener:name=>delete handlers[name],
+  };
   const module={exports:{}};
   load(id=>mocks[id]??require(id),module,module.exports);
   const cleanup=[];
@@ -136,8 +152,33 @@ function fixture(t) {
     render();
     await new Promise(resolve=>setImmediate(resolve));
   };
-  return {calls,handlers,settle,refresh:()=>refresh(),find:fn=>render().find(fn)?.props};
+  return {calls,handlers,settle,refresh:()=>refresh(),pending:()=>refresh,find:fn=>render().find(fn)?.props};
 }
+
+test("after a native consent prompt the panel closes only if focus stayed elsewhere",async t=>{
+  const {handlers,calls,settle,pending}=fixture(t);
+  await settle();
+  let prompt=true, focused=false;
+  document.hasFocus=()=>focused;
+  document.querySelector=selector=>prompt && selector.includes("data-native") ? {} : null;
+  const closed=()=>calls.filter(([cmd])=>cmd==="closed").length;
+  handlers.centerBlur();
+  const first=pending();
+  first();
+  assert.equal(closed(),0);
+  assert.notEqual(pending(),first,"blur must be rechecked once the dialog finishes");
+  focused=true;
+  prompt=false;
+  pending()();
+  assert.equal(closed(),0);
+  focused=false;
+  prompt=true;
+  handlers.centerBlur();
+  pending()();
+  prompt=false;
+  pending()();
+  assert.equal(closed(),1);
+});
 
 test("the shelf opens on request, leaving the notch asks the host to resize",async t=>{
   const {handlers,calls,settle,find}=fixture(t);
@@ -149,6 +190,15 @@ test("the shelf opens on request, leaving the notch asks the host to resize",asy
   const music=find(n=>n.type==="nook");
   assert.ok(music.musicRequest>0);
   assert.equal(music.filesRequest,0);
+  handlers.page({payload:"nook-ai"});
+  const ai=find(n=>n.type==="nook");
+  assert.ok(ai.aiRequest>0);
+  assert.equal(ai.musicRequest,0);
+  assert.equal(ai.filesRequest,0);
+  handlers.page({payload:"nook-ai"});
+  assert.equal(find(n=>n.type==="nook").aiRequest,ai.aiRequest+1);
+  handlers.page({payload:"nook-media"});
+  assert.equal(find(n=>n.type==="nook").aiRequest,0);
   await panel.go("windows");
   assert.deepEqual(calls.at(-1),["open_center",{page:"windows"}]);
   handlers.page({payload:"control"});
@@ -185,7 +235,9 @@ test("polling reads output and only a committed slider change sets volume",async
   assert.equal(calls.filter(([cmd])=>cmd==="center_audio").length,1);
   slider().onChange(event);
   await refresh();
+  assert.equal(calls.filter(([cmd])=>cmd==="center_audio").length,1,"do not poll through a volume drag");
   assert.equal(slider().value,57);
+  assert.equal(slider()["aria-valuetext"],"57%");
   slider().onPointerUp(event);
   await settle();
   assert.deepEqual(calls.at(-1),["center_audio",{percent:57,toggle:false}]);
@@ -194,4 +246,74 @@ test("polling reads output and only a committed slider change sets volume",async
   await find(n=>n.props["data-action"]==="display").onClick();
   await settle();
   assert.deepEqual(calls.slice(-2),[["center_action",{action:"display"}],["closed"]]);
+});
+
+test("connectivity buttons and bar requests open local panels, with a working return path",async t=>{
+  const {handlers,calls,settle,find}=fixture(t);
+  await settle();
+  find(n=>n.props["data-action"]==="network").onClick();
+  const current=()=>find(n=>n.type==="connections");
+  assert.equal(current().kind,"wifi");
+  current().back();
+  find(n=>n.props["data-action"]==="bluetooth").onClick();
+  assert.equal(current().kind,"bluetooth");
+  handlers.page({payload:"wifi"});
+  assert.equal(current().kind,"wifi");
+  handlers.page({payload:"control"});
+  assert.equal(current(),undefined);
+  assert.ok(!calls.some(([cmd])=>cmd==="center_action"));
+});
+
+test("the center toolbar wraps, jumps to its ends and leaves modified keys alone",async t=>{
+  const {find,settle}=fixture(t);
+  await settle();
+  const focused=[];
+  const names=["control","notifications","windows","spaces","plugins"];
+  const buttons=names.map(name=>({focus:()=>focused.push(name)}));
+  const send=(current,key,extra={})=>{
+    const node=find(n=>n.props["data-panel"]===current);
+    let handled=false;
+    node.onKeyDown({key,currentTarget:{parentElement:{children:buttons}},preventDefault:()=>{handled=true;},...extra});
+    return handled;
+  };
+  assert.equal(send("control","ArrowLeft"),true);
+  assert.equal(find(n=>n.props["data-panel"]==="plugins")["aria-pressed"],true);
+  assert.equal(send("plugins","ArrowRight"),true);
+  assert.equal(send("control","End"),true);
+  assert.equal(send("plugins","Home"),true);
+  assert.equal(send("control","ArrowRight",{altKey:true}),false);
+  assert.equal(send("control","ArrowDown"),false);
+  assert.deepEqual(focused,["plugins","control","plugins","control"]);
+});
+
+test("backgrounded Control Center suspends both samplers and immediately refreshes on return",async t=>{
+  const {handlers,calls,settle}=fixture(t);
+  await settle();
+  const reads=()=>calls.filter(([cmd])=>cmd==="center_snapshot"||cmd==="center_audio").length;
+  assert.equal(reads(),2);
+  document.hidden=true;
+  handlers.visibilitychange();
+  assert.equal(reads(),2);
+  document.hidden=false;
+  handlers.visibilitychange();
+  await settle();
+  assert.equal(reads(),4);
+});
+
+test("unknown readings do not announce a measured zero",()=>{
+  const tiles=snapshot=>renderToStaticMarkup(ControlTiles({ru:false,snapshot,act(){}}));
+  assert.doesNotMatch(tiles(null), /<memory-panel[^>]+(cpu|ram)=/);
+  assert.match(tiles({cpu:0,ram:null,plugins:[],network:"offline"}),/<memory-panel[^>]*cpu="0"/);
+  assert.match(tiles({cpu:null,ram:null,plugins:[],network:"airplane"}),/data-offline="true"/);
+});
+
+test("unchanged polls preserve the previous values and avoid needless rerendering", () => {
+  const { sameSnapshot } = mod.exports;
+  const before = { cpu:25,ram:79,network:"Wi-Fi",battery:null,up:"1",down:"2",plugins:["a","b"] };
+  assert.ok(sameSnapshot(before,structuredClone(before)));
+  assert.ok(sameSnapshot(null,null));
+  assert.ok(!sameSnapshot(before,null));
+  assert.ok(!sameSnapshot(null,before));
+  for (const change of [{cpu:1},{ram:1},{battery:0},{up:"0"},{down:"3"},{network:"offline"},
+    {plugins:["a"]},{plugins:["b","a"]}]) assert.ok(!sameSnapshot(before,{...before,...change}));
 });

@@ -214,10 +214,18 @@ fn label(name: &str) -> String {
 fn main_items(front: Option<&str>) -> Vec<MenuItem> {
     let text = text();
     let mut items = vec![
-        MenuItem::action(ABOUT, text.system_about),
+        MenuItem::symbol(ABOUT, text.system_about, menu::glyph::INFO),
         MenuItem::Separator,
-        MenuItem::action(WINDOWS_SETTINGS, text.system_windows_settings),
-        MenuItem::action(MUELLE_SETTINGS, text.system_muelle_settings),
+        MenuItem::symbol(
+            WINDOWS_SETTINGS,
+            text.system_windows_settings,
+            menu::glyph::SETTINGS,
+        ),
+        MenuItem::symbol(
+            MUELLE_SETTINGS,
+            text.system_muelle_settings,
+            menu::glyph::DOCK,
+        ),
         MenuItem::Separator,
     ];
     if let Some(name) = front {
@@ -227,12 +235,12 @@ fn main_items(front: Option<&str>) -> Vec<MenuItem> {
         ));
     }
     items.extend([
-        MenuItem::action(FORCE, text.system_force_quit),
-        MenuItem::action(TASK_MANAGER, text.task_manager),
+        MenuItem::symbol(FORCE, text.system_force_quit, menu::glyph::STOP),
+        MenuItem::symbol(TASK_MANAGER, text.task_manager, menu::glyph::TASKS),
         MenuItem::Separator,
-        MenuItem::action(SLEEP, text.system_sleep),
-        MenuItem::action(RESTART, text.system_restart),
-        MenuItem::action(SHUT_DOWN, text.system_shut_down),
+        MenuItem::symbol(SLEEP, text.system_sleep, menu::glyph::SLEEP),
+        MenuItem::symbol(RESTART, text.system_restart, menu::glyph::REFRESH),
+        MenuItem::symbol(SHUT_DOWN, text.system_shut_down, menu::glyph::POWER),
     ]);
     items
 }
@@ -252,7 +260,7 @@ fn app_row(index: usize, name: &str, icon: Option<IconImage>, enabled: bool) -> 
         label: label(name),
         checked: false,
         enabled,
-        icon,
+        icon: icon.map(menu::MenuIcon::Image),
     }
 }
 

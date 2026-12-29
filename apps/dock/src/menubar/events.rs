@@ -468,7 +468,7 @@ impl MenuBar {
             Some(Action::Power) => {
                 let _ = launcher::open_from("ms-settings:powersleep", origin);
             }
-            // Windows' own list of networks, anchored under the clicked icon.
+            Some(Action::Network) if self.widgets.ultimate => crate::ultimate::open("wifi"),
             Some(Action::Network) => launcher::open_network_list_from(origin),
             // Without an output device there is nothing to slide: Windows'
             // own sound page says why.
@@ -482,6 +482,7 @@ impl MenuBar {
             Some(Action::Search) => crate::search_worker::open(),
             Some(Action::TaskView) => launcher::open_task_view(),
             Some(Action::Widgets) => launcher::open_widgets(),
+            Some(Action::Bluetooth) if self.widgets.ultimate => crate::ultimate::open("bluetooth"),
             Some(Action::Bluetooth) => {
                 let _ = launcher::open_from("ms-settings:bluetooth", origin);
             }

@@ -86,7 +86,7 @@ pub fn request_restart(pid: u32) -> Result<()> {
         // covers device creation failing before the child guard has started.
         anyhow::ensure!(
             WaitForSingleObject(*ready, 2_000) == WAIT_OBJECT_0,
-            "el guardián de Muelle no confirmó que esté preparado"
+            "The Dock4Win recovery process did not confirm startup"
         );
         let event = Owned::new(OpenEventW(EVENT_MODIFY_STATE, false, &recovery_event(pid))?);
         SetEvent(*event)?;
@@ -104,7 +104,7 @@ pub fn recover_existing() -> Result<()> {
             unsafe {
                 GetWindowThreadProcessId(window, Some(&mut pid));
             }
-            request_restart(pid).context("no se pudo recuperar la instancia de Muelle")?;
+            request_restart(pid).context("Could not recover the running Dock4Win instance")?;
             muelle_shell::log::line(
                 "segunda apertura: se solicita recuperar la instancia existente",
             );
@@ -112,7 +112,7 @@ pub fn recover_existing() -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    anyhow::bail!("Muelle aún está iniciándose o cerrándose; vuelve a abrirlo en unos segundos")
+    anyhow::bail!("Dock4Win is starting or closing. Try opening it again in a few seconds.")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -309,7 +309,7 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
     let restart = match watch(pid, *process, *recovery, recovered) {
         Ok(restart) => restart,
         Err(error) => {
-            muelle_shell::log::line(&format!("no se pudo supervisar Muelle: {error:#}"));
+            muelle_shell::log::line(&format!("Could not monitor Dock4Win: {error:#}"));
             false
         }
     };
@@ -326,7 +326,7 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
             // inherit it or its animations/startup would be starved under load.
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | NORMAL_PRIORITY_CLASS.0)
             .spawn()
-            .context("no se pudo reiniciar Muelle tras recuperar el escritorio")?;
+            .context("Could not restart Dock4Win after restoring the desktop")?;
         muelle_shell::log::line("escritorio recuperado; se inicia una interfaz gráfica nueva");
     }
     muelle_shell::log::flush();
@@ -423,7 +423,7 @@ fn stop_dock(pid: u32, process: HANDLE, timeout: u32) -> Result<bool> {
             WAIT_OBJECT_0 => Ok(true),
             WAIT_TIMEOUT => {
                 muelle_shell::log::line(
-                    "cierre de recuperación agotó su plazo; se finaliza solo la instancia anterior de Muelle",
+                    "Recovery timed out. Stopping only the previous Dock4Win instance.",
                 );
                 if let Err(error) = TerminateProcess(process, 1)
                     && WaitForSingleObject(process, 0) != WAIT_OBJECT_0

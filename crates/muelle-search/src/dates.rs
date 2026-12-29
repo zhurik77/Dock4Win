@@ -50,12 +50,6 @@ pub fn describe_modified(
     Some(format!("{date}  \u{00B7}  {folder}"))
 }
 
-/// When the file changed, such as `Today, 9:32`. `None` if it cannot be read.
-pub fn when(path: &str, strings: &Strings) -> Option<String> {
-    let changed = std::fs::metadata(path).ok()?.modified().ok()?;
-    when_modified(changed, strings, &DayContext::now())
-}
-
 fn when_modified(modified: SystemTime, strings: &Strings, days: &DayContext) -> Option<String> {
     let when = local(modified)?;
     let key = (when.wYear, when.wMonth, when.wDay);

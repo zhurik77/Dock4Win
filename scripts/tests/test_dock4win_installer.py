@@ -16,6 +16,18 @@ BUNDLE = json.loads((TAURI / "tauri.bundle.conf.json").read_text(encoding="utf-8
 
 
 class Installer(unittest.TestCase):
+    def test_plugin_schema_uses_the_installed_product_name(self):
+        app = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
+        schema = json.loads((ROOT / "scripts/plugins/plugin.schema.json").read_text(encoding="utf-8"))
+        self.assertTrue(schema["title"].startswith(app["productName"] + " "))
+
+    def test_recovery_messages_keep_the_public_product_name(self):
+        for module in ("guard.rs", "recovery.rs"):
+            source = (ROOT / "apps/dock/src" / module).read_text(encoding="utf-8")
+            with self.subTest(module=module):
+                # The named IPC events still use the original identifier.
+                self.assertNotRegex(source, r'"[^"\n]*\bMuelle\b(?!\.)[^"\n]*"')
+
     def test_release_builder_uses_locked_dependencies_and_publishes_checksums(self):
         build = (ROOT / "scripts/build-installer.ps1").read_text(encoding="utf-8")
         for token in ("--frozen-lockfile", "build --locked --release", "third_party_notices.py",

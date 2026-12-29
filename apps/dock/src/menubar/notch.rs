@@ -3,12 +3,16 @@
 mod fit;
 
 use super::{
-    Action, HEIGHT, Island, Look, MenuBar, Provider, Span, codex_usage::Usage,
-    island::move_triggers, paint::add_visual, rgba,
+    Action, HEIGHT, Island, IslandAction, IslandHit, Look, MONITOR_FONT, MONITOR_TUCK, MenuBar,
+    Provider, Span,
+    codex_usage::Usage,
+    island::move_triggers,
+    paint::{add_rounded_box, add_visual},
+    rgba,
 };
 use crate::gfx::{Gfx, Ink, LabelBrush};
 use anyhow::Result;
-use fit::{Fit, METER, NETWORK, PAD, SYSTEM, fit};
+use fit::{Fit, METER, PAD, fit, music_budget};
 use muelle_config::{IslandPosition, NookStyle};
 use windows::{UI::Composition::VisualCollection, core::Interface};
 
@@ -16,6 +20,13 @@ type Triggers = [(Island, Option<Span>); 2];
 
 pub(super) fn active(look: &Look) -> bool {
     look.widgets.nook_active()
+}
+
+pub(super) fn meter_hit(span: Span, height: f32) -> IslandHit {
+    IslandHit {
+        bounds: (span.left, 0., span.right, height),
+        action: IslandAction::Open("nook-ai"),
+    }
 }
 
 fn columns(look: &Look) -> usize {
@@ -51,6 +62,13 @@ pub(super) fn reserve(look: &Look, logical: f32) -> f32 {
         count => 134. * count as f32,
     };
     let gap = if music > 0. && providers > 0 { 8. } else { 0. };
+    let music = music_budget(
+        budget - usage_width - gap,
+        music,
+        columns(look),
+        usage(look).is_some(),
+        1.,
+    );
     let player = (music + usage_width + gap).min(budget);
     fit(budget, player, columns(look), usage(look).is_some(), 1.)
         .width
@@ -90,6 +108,24 @@ impl Strip {
         if available < (42. * look.scale).round() && player == 0. {
             return (Self::default(), triggers);
         }
+        // Contract only the title. Keep the provider's width and the gap
+        // intact, then move both hit targets with the visible artwork.
+        let music = music.map(|span| {
+            let fixed = player - span.width();
+            let width = music_budget(
+                available - fixed,
+                span.width(),
+                columns(look),
+                usage(look).is_some(),
+                look.scale,
+            );
+            Span {
+                left: span.right - width,
+                right: span.right,
+            }
+        });
+        let triggers = [(Island::Music, music), (Island::Usage, ai)];
+        let player = music.or(ai).map_or(0., |s| right - s.left);
         let layout = fit(
             available,
             player,
@@ -139,6 +175,12 @@ impl Strip {
             layers,
             scale: look.scale,
         };
+        if self.player == 0. && self.layout.count == 0 && !self.layout.codex {
+            return row.handle(
+                self.span.width(),
+                look.panel == Some(Island::Preview("nook")),
+            );
+        }
         let mut x = if self.player > 0. {
             self.player
         } else {
@@ -146,16 +188,21 @@ impl Strip {
         };
         let mut split = self.player > 0.;
         if let Some(lines) = &look.monitor {
-            for (index, width) in [(0, SYSTEM), (2, NETWORK)] {
+            let [system, network] = self.layout.pair_widths();
+            for (index, width) in [(0, system), (2, network)] {
                 if self.layout.count <= index {
                     break;
                 }
                 if split {
                     row.rule(x)?;
                 }
-                let slot = row.px(width) / 2.;
-                row.label(&lines[index], x, slot, false)?;
-                row.label(&lines[index + 1], x + slot, slot, false)?;
+                if self.layout.stacked {
+                    row.stacked(&lines[index..index + 2], x, row.px(width))?;
+                } else {
+                    let slot = row.px(width) / 2.;
+                    row.label(&lines[index], x, slot, false)?;
+                    row.label(&lines[index + 1], x + slot, slot, false)?;
+                }
                 x += row.px(width);
                 split = true;
             }
@@ -171,6 +218,10 @@ impl Strip {
                 left: self.span.left + x,
                 right: self.span.left + x + row.px(METER),
             };
+            if look.panel != Some(Island::Notice) {
+                bar.island_hits
+                    .push(meter_hit(bar.codex_span, row.px(HEIGHT)));
+            }
         }
         Ok(())
     }
@@ -185,6 +236,52 @@ struct Row<'a> {
 impl Row<'_> {
     fn px(&self, n: f32) -> f32 {
         (n * self.scale).round()
+    }
+
+    fn handle(&self, width: f32, expanded: bool) -> Result<()> {
+        let w = self.px(24.).min(width / 2.);
+        let h = self.px(3.).max(1.);
+        add_rounded_box(
+            &self.gfx.compositor,
+            self.layers,
+            ((width - w) / 2.).round(),
+            ((self.px(HEIGHT) - h) / 2.).round(),
+            w,
+            h,
+            h / 2.,
+            rgba(255, 255, 255, if expanded { 148 } else { 96 }),
+            None,
+        )
+    }
+
+    fn stacked(&self, lines: &[String], x: f32, width: f32) -> Result<()> {
+        let half = self.px(HEIGHT) / 2.;
+        let tuck = self.px(MONITOR_TUCK);
+        for (i, line) in lines.iter().enumerate() {
+            let item = self.gfx.text_brush_fitted(
+                line,
+                self.scale,
+                MONITOR_FONT,
+                false,
+                Ink::Light,
+                width - self.px(8.),
+            )?;
+            let y = if i == 0 {
+                half - item.height + tuck
+            } else {
+                half - tuck
+            };
+            add_visual(
+                &self.gfx.compositor,
+                self.layers,
+                &item.brush.cast()?,
+                (x + (width - item.width) / 2.).round(),
+                y.round(),
+                item.width,
+                item.height,
+            )?;
+        }
+        Ok(())
     }
 
     fn rule(&self, x: f32) -> Result<()> {

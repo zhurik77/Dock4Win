@@ -1,0 +1,20 @@
+.mem-panel { min-width: 0; font-variant-numeric: tabular-nums; scroll-margin-block: 12px; }
+.mem-panel button { color: var(--cc-fill); border: 0; background: none; font: inherit; padding: 0; cursor: pointer; }
+.mem-panel .mem-toggle { font-weight: 600; color: inherit; }
+.mem-toggle span { margin-left: 6px; color: var(--cc-fill); font: 600 16px/12px "Segoe UI"; }
+.mem-panel .mem-toggle:hover { color: var(--cc-fill); }
+.mem-toggle::after { content: ""; position: absolute; inset: -5px; border-radius: 9px; }
+.mem-panel .cc-gauges > div { position: relative; }
+.mem-panel button:focus-visible { outline: 2px solid var(--cc-fill); outline-offset: 3px; border-radius: 5px; }
+.mem-panel button:disabled { opacity: .58; }
+.mem-detail { display: grid; gap: 7px; padding-top: 12px; }
+.mem-detail ol { list-style: none; margin: 0; padding: 6px 0; display: grid; gap: 5px; border-block: 1px solid var(--cc-edge); }
+.mem-detail, .mem-detail ol { grid-template-columns: minmax(0, 1fr); }
+.mem-pair { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.mem-pair bdi { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-pair > :last-child { flex: none; }
+.mem-pair strong { font-size: 14px; }
+.mem-sub { color: var(--text-dim); }
+.mem-tools { display: flex; flex-wrap: wrap; gap: 5px; }
+.mem-tools button { font-size: 11px; background: var(--cc-surface); border-radius: 20px; padding: 6px 9px; }
+.mem-tools button:hover { color: white; background: var(--cc-selected); }

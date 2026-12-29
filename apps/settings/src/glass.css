@@ -1,0 +1,144 @@
+/* Detached panels share a native acrylic host cut to the visible tile edges. */
+.cc-panel:is([data-page="control"],[data-page="notifications"]) {
+  display:grid;
+  grid-template: minmax(0,auto) 40px / 1fr 76px;
+  align-content:start;
+  width: min(100%, 358px);
+  margin-left:auto;
+  padding:0;
+  gap:10px;
+  background:none;
+  box-shadow:none;
+  border-radius:0;
+  --tile-glow: linear-gradient(148deg,#ffffff22,transparent 37%,#ffffff04 78%,#ffffff15);
+  --tile-base: rgba(235,242,251,.68);
+  --tile-stroke: inset 0 0 0 1px #ffffff57, inset 0 1px 1.5px #ffffffac, inset 0 -1px 2px #192c4b35;
+  --text:#111b2a;
+  --text-dim:#324056;
+  --cc-fill:#005acd;
+  --cc-edge:#25374725;
+  --track:#1a2c4826;
+  color:var(--text);
+}
+@media (prefers-color-scheme:dark) {
+  .cc-panel:is([data-page="control"],[data-page="notifications"]) {
+    --tile-base:rgba(22,31,44,.64);
+    --tile-stroke:inset 0 0 0 1px #ffffff34,inset 0 1px 1px #ffffff6b,inset 0 -1px 1px #0002;
+    --text:white;
+    --text-dim:#edeff7;
+    --cc-fill:#9bd6ff;
+    --cc-edge:#ffffff2e;
+    --track:#ffffff30;
+  }
+}
+.cc-panel[data-page="notifications"] {width:min(100%,384px)}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) .cc-body {
+  grid-area:1/1/2/-1; scrollbar-width:none; animation:none; min-width:0;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > header,
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > nav,
+.cc-panel[data-page="control"] .cc-control [data-glass],
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > [role=alert] {
+  background:var(--tile-glow),var(--tile-base);
+  color:var(--text);
+  box-shadow:var(--tile-stroke);
+  border:none;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > [role=alert] {
+  position:absolute; top:10px; padding:12px; border-radius:20px; z-index:4;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > header {
+  grid-area:2/2; margin:0; gap:0; padding:3px 4px; border-radius:20px;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) .cc-heading {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > header button {
+  background:transparent; color:inherit; width:34px; height:34px;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > nav {
+  grid-area:2/1; margin:0; height:40px; padding:3px; border-radius:20px;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > nav button {
+  color:var(--text);
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > nav button[aria-pressed=true] {
+  color:white; background:#0879eb;
+}
+.cc-panel:is([data-page="control"],[data-page="notifications"]) > header button:hover {
+  background:var(--track);
+}
+.cc-control {padding:0; gap:11px; --unit:min(78px, calc((100vw - 33px) / 4))}
+.cc-control:has(.mem-detail) .cc-tiles {display:none}
+.cc-tiles { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:repeat(3,var(--unit)); gap:11px }
+.cc-tiles .cc-connectivity {display:contents}
+.cc-tiles .cc-connectivity button + button::before {content:none}
+.cc-tiles [data-action] {padding:0; justify-content:center; border-radius:100px; gap:0; font-size:14px}
+.cc-tiles [data-action] > svg {display:none}
+.cc-tiles [data-action]:not([data-action=network],[data-action=focus]) > span {display:none}
+.cc-tiles [data-action] i {background:none; box-shadow:none; width:42px; height:42px; color:inherit}
+.cc-tiles [data-action] i svg {width:27px; height:27px; stroke-width:1.75}
+.cc-tiles [data-action=network], .cc-tiles [data-action=focus] {
+  grid-column:1/3; justify-content:flex-start; padding-inline:13px 6px; gap:9px;
+}
+.cc-tiles [data-action=network] i {color:white; background:#007bf4}
+.cc-tiles [data-action=focus] i,.cc-tiles [data-offline=true] i {background:#abb7ca59; color:inherit}
+.cc-tiles [data-action=focus] i svg {fill:currentColor; width:21px}
+.cc-tiles [data-action=network] small {font-size:11px; margin-top:1px}
+.cc-tiles [data-action=network] i svg {width:24px}
+.cc-tiles [data-action=power] i svg {fill:currentColor; width:23px}
+.cc-control [data-glass]:is(button):hover { filter:brightness(1.09); }
+.cc-control [data-glass]:is(button):active { filter:brightness(.91); transform:none }
+.cc-control .cc-player {grid-area:1/3/3/5; border-radius:34px; overflow:hidden; min-width:0}
+.cc-player .nm-media {
+  display:flex; flex-direction:column; align-items:start; justify-content:space-between;
+  height:100%; min-height:0; gap:4px; padding:14px 15px 9px;
+  border-radius:inherit; color:inherit; background:none; box-shadow:none;
+}
+.cc-player .nm-cover {width:50px; border-radius:13px; box-shadow:none}
+.cc-player .nm-track {min-width:0; width:100%; flex:none}
+.cc-player .nm-track small {display:none}
+.cc-player .nm-track > b,.cc-player .nm-track > span {
+  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font-size:14px; letter-spacing:-.2px; min-width:0;
+}
+.cc-player .nm-track > span {margin:1px 0; font-size:11px; color:var(--text-dim)}
+.cc-player .nm-controls {justify-content:space-between; margin:3px 0 0; gap:0}
+.cc-player .nm-controls button,.cc-player .nm-controls button:nth-child(2) {
+  display:grid; place-items:center; min-height:0; height:32px; width:32px;
+  padding:0; color:inherit; background:transparent;
+}
+.cc-player .nm-controls button:hover:enabled {background:var(--track)}
+.cc-player .nm-controls button > svg {display:block; width:22px; height:22px; color:inherit; margin:0}
+.cc-player .nm-silent {justify-items:start; text-align:left; margin:0; height:100%; align-content:space-between}
+.cc-player .nm-silent svg {box-sizing:border-box; width:48px; height:48px; padding:11px; border-radius:14px; background:#93a6c34d; color:inherit}
+.cc-player .nm-silent b {font-size:14px; letter-spacing:-.2px}
+.cc-player .nm-silent span {font-size:11px; color:var(--text-dim); line-height:1.25}
+.cc-control .cc-display,.cc-control .cc-audio {
+  border-radius:31px; min-height:69px; padding:6px 15px 10px;
+}
+.cc-control .cc-display {display:flex; align-items:center; gap:9px; font-size:13px; padding:0 18px}
+.cc-display span {margin-left:auto; color:var(--text-dim); font-size:12px}
+.cc-control .cc-audio > div:first-child {padding-right:7px; font-size:13px}
+.cc-control .cc-audio > div + div {margin:0; gap:8px; padding:0 2px}
+.cc-control .cc-audio > div + div button {height:24px; min-width:22px}
+.cc-control .cc-audio input {height:8px; margin:0; overflow:visible; box-shadow:none}
+.cc-control .cc-audio input::-webkit-slider-thumb {height:23px; width:35px; border-radius:16px; border:0}
+.cc-control .cc-audio input:focus-visible {outline-offset:7px}
+.cc-control .cc-audio .sun-small {width:15px; height:15px}
+.cc-control .cc-readings {border-radius:29px; padding:13px 18px; gap:6px}
+.cc-control .cc-network span {display:flex; align-items:center; justify-content:space-between; font-size:11px}
+.cc-control .cc-network b {font-size:12px; margin:0}
+.cc-control .cc-plugins {margin:0; border-top:0; padding:0; gap:4px}
+.cc-control .cc-plugins span {font-size:11px; padding:3px 8px; max-width:48%}
+.cc-control > [role] {border-radius:20px; padding:9px 14px; margin:0; font-size:12px}
+@media(max-width:350px) {
+  .cc-tiles [data-action=network],.cc-tiles [data-action=focus]{gap:6px; padding-left:9px}
+  .cc-tiles [data-action=network] i,.cc-tiles [data-action=focus] i{width:34px;height:34px}
+  .cc-player .nm-cover {width:38px}
+  .cc-player .nm-media {padding:11px 12px 7px}
+  .cc-control .cc-network span {flex-direction:column; align-items:start}
+}
+@media (forced-colors:active) {
+  .cc-panel [data-glass] { outline:1px solid CanvasText; outline-offset:-1px }
+}

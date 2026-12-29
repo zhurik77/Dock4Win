@@ -21,12 +21,28 @@ pub(super) fn attaches(target: &str, widgets: super::MenuBarWidgets) -> bool {
     target == "nook" && widgets.nook_active() && widgets.island_merged
 }
 
+// Push the whole lower curve of Gfx::island_mask under the flyout. The
+// compact row keeps its own height and hit area, with no second rectangle
+// overlapping its curved corners or obscuring the cover art.
+pub(super) fn mask_height(
+    panel: Option<Island>,
+    widgets: super::MenuBarWidgets,
+    height: f32,
+    scale: f32,
+) -> f32 {
+    if matches!(panel, Some(Island::Preview(target)) if attaches(target, widgets)) {
+        height + (22. * scale).ceil()
+    } else {
+        height
+    }
+}
+
 const PAD: f32 = 6.;
 const ROW: f32 = 33.;
 
 pub(super) fn height(target: &str) -> f32 {
     if target == "nook" {
-        86.
+        118.
     } else {
         PAD * 2. + ROW * 3.
     }
@@ -61,6 +77,47 @@ fn labels(language: Language) -> [&'static str; 5] {
         ],
         Language::Pt => ["Hoje", "Música", "Ficheiros", "Controlo", "Extensões"],
         _ => ["Today", "Music", "Files", "Controls", "Plugins"],
+    }
+}
+
+fn ai_label(language: Language) -> &'static str {
+    match language {
+        Language::Ru => "ИИ",
+        Language::Es | Language::Fr | Language::Pt => "IA",
+        _ => "AI",
+    }
+}
+
+// Keep short and weekly quotas on separate lines, even during playback.
+// The bar's last snapshot is sufficient. Hover never reads a file or account.
+fn summary(look: &Look) -> (String, String) {
+    let track = look.track.as_ref().filter(|t| !t.title.trim().is_empty());
+    let columns = look.widgets.monitor_columns();
+    let stats = look
+        .monitor
+        .as_ref()
+        .filter(|_| columns > 0)
+        .map(|lines| lines[..columns].join("     "));
+    let quota = look
+        .codex
+        .as_ref()
+        .filter(|_| look.widgets.plugins)
+        .map(|data| data.tooltip(look.language == Language::Ru));
+    if let Some(track) = track {
+        let title = if track.artist.trim().is_empty() {
+            track.title.clone()
+        } else {
+            format!("{}   ·   {}", track.title, track.artist)
+        };
+        (
+            title,
+            quota.or(stats).unwrap_or_else(super::clock::long_date),
+        )
+    } else {
+        (
+            stats.unwrap_or_else(super::clock::long_date),
+            quota.unwrap_or_default(),
+        )
     }
 }
 
@@ -121,18 +178,29 @@ struct Canvas<'a> {
     nook: bool,
 }
 
+enum Label {
+    Title,
+    Detail,
+    Command { primary: bool },
+}
+
 impl Canvas<'_> {
     fn px(&self, n: f32) -> f32 {
         (n * self.scale).round()
     }
 
-    fn label(&self, text: &str, bounds: Rect, bold: bool, centered: bool) -> Result<()> {
+    fn label(&self, text: &str, bounds: Rect, style: Label) -> Result<()> {
         let (left, top, right, bottom) = bounds;
+        let (size, bold, centered, opacity) = match style {
+            Label::Title => (13., true, true, 1.),
+            Label::Detail => (11.5, false, true, 0.8),
+            Label::Command { primary } => (13., primary, self.nook, 1.),
+        };
         let ink = if self.light { Ink::Dark } else { Ink::Light };
         let available = (right - left - self.px(18.)).max(1.);
         let label = self
             .gfx
-            .text_brush_fitted(text, self.scale, 13., bold, ink, available)?;
+            .text_brush_fitted(text, self.scale, size, bold, ink, available)?;
         let x = if centered {
             (left + right - label.width) / 2.
         } else {
@@ -142,11 +210,12 @@ impl Canvas<'_> {
             &self.gfx.compositor,
             self.layers,
             &label.brush.cast()?,
-            x,
-            (top + bottom - label.height) / 2.,
+            x.round(),
+            ((top + bottom - label.height) / 2.).round(),
             label.width,
             label.height,
-        )?;
+        )?
+        .SetOpacity(opacity)?;
         Ok(())
     }
 
@@ -165,7 +234,11 @@ impl Canvas<'_> {
                 width,
                 height,
                 radius,
-                rgba(36, 36, 39, 255),
+                if cmd.0 == "nook-ai" {
+                    rgba(19, 50, 88, 255)
+                } else {
+                    rgba(36, 36, 39, 255)
+                },
                 None,
             )?;
         }
@@ -178,7 +251,7 @@ impl Canvas<'_> {
             retained_rounded_box(c, self.layers, left, top, width, height, radius, fill, None)?;
         shape.SetOpacity(0.)?;
         bar.menu_hover.preview.buttons.push((bounds, shape));
-        self.label(cmd.1, bounds, primary, self.nook)?;
+        self.label(cmd.1, bounds, Label::Command { primary })?;
         bar.island_hits.push(IslandHit {
             bounds,
             action: IslandAction::Open(cmd.0),
@@ -190,34 +263,24 @@ impl Canvas<'_> {
         let (left, top, right, bottom) = bounds;
         let inset = self.px(12.);
         let buttons = bottom - inset - self.px(ROW);
-        let title = if let Some(codex) = look.codex.as_ref().filter(|_| look.widgets.plugins) {
-            codex
-                .tooltip(look.language == Language::Ru)
-                .replace('\n', "   ·   ")
-        } else if let Some(track) = look.track.as_ref().filter(|track| !track.title.is_empty()) {
-            [track.title.as_str(), track.artist.as_str()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("   ·   ")
-        } else if let Some(lines) = &look.monitor
-            && look.widgets.monitor_columns() > 0
-        {
-            lines[..look.widgets.monitor_columns()].join("     ")
-        } else {
-            super::clock::long_date()
+        let (title, detail) = summary(look);
+        let count = detail.lines().take(2).count();
+        let h = self.px(19.);
+        let first = ((top + buttons - h * (1 + count) as f32) / 2.).round();
+        let row = |index: usize| {
+            let y = first + h * index as f32;
+            (left + inset, y, right - inset, y + h)
         };
-        self.label(
-            &title,
-            (left + inset, top, right - inset, buttons),
-            true,
-            true,
-        )?;
+        self.label(&title, row(0), Label::Title)?;
+        for (i, line) in detail.lines().take(2).enumerate() {
+            self.label(line, row(i + 1), Label::Detail)?;
+        }
         let [today, music, files, control, _] = labels(look.language);
         let commands = [
             ("nook", today),
             ("nook-media", music),
             ("nook-files", files),
+            ("nook-ai", ai_label(look.language)),
             ("control", control),
         ];
         let gap = self.px(PAD);
@@ -266,7 +329,7 @@ impl MenuBar {
         };
         let px = |n| canvas.px(n);
         let desired = if nook {
-            px(458.).max(right - left)
+            px(510.).max(right - left)
         } else {
             px(216.)
         };
@@ -295,21 +358,6 @@ impl MenuBar {
             background,
             None,
         )?;
-        if attached {
-            // Join the mask to the expansion without covering the artwork.
-            let inset = px(15.).min((right - left) / 3.);
-            add_rounded_box(
-                &gfx.compositor,
-                layers,
-                left + inset,
-                y,
-                right - left - 2. * inset,
-                px(16.),
-                0.,
-                background,
-                None,
-            )?;
-        }
         if nook {
             canvas.nook(self, look, (x, y, x + size, bottom))?;
         } else {

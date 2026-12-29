@@ -5,12 +5,16 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Center } from "./Center";
 import "./styles.css";
 import "./center.css";
+import "./memory.css";
 import "./notifications.css";
 import "./plugin-catalog.css";
 import "./spaces.css";
 import "./nook.css";
+import "./ai-panel.css";
 import "./nook-modules.css";
 import "./spectrum.css";
+import "./glass.css";
+import "./connections.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

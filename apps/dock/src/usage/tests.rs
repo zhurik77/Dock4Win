@@ -2,7 +2,7 @@ use super::*;
 use super::{
     claude::parse_claude,
     clients::console_image,
-    codex::{parse_codex, parse_local_codex},
+    codex::{fetch_codex_at, parse_codex},
     gemini::{parse_antigravity, parse_antigravity_legacy, parse_gemini},
     monitor::merge,
     opencode::{opencode_auth_path, opencode_key, opencode_token, parse_opencode},
@@ -143,11 +143,32 @@ fn invalid_percentage_is_ignored() {
 }
 
 #[test]
-fn local_codex_weekly_window_is_classified_by_duration() {
-    let windows = parse_local_codex(
-        &json!({"primary": {"used_percent": 33, "window_minutes": 10080, "resets_at": 1794834000}}),
-    );
-    assert_eq!(windows[0].title(), "7 d");
+fn codex_network_provider_never_uses_session_files_when_auth_is_missing() -> anyhow::Result<()> {
+    let root = env::temp_dir().join(format!("dock4win-api-codex-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let sessions = root.join("sessions");
+    fs::create_dir(&sessions)?;
+    let fixture = sessions.join("rollout-synthetic.jsonl");
+    fs::write(
+        &fixture,
+        json!({"payload": {"type": "token_count", "rate_limits": {
+            "primary":{"used_percent":33, "window_minutes":10080}
+        }}})
+        .to_string(),
+    )?;
+    let client = reqwest::blocking::Client::builder().build()?;
+    let missing = fetch_codex_at(&client, &root);
+    let auth = root.join("auth.json");
+    fs::write(&auth, "{")?;
+    let invalid = fetch_codex_at(&client, &root);
+    fs::remove_file(auth)?;
+    fs::remove_file(fixture)?;
+    fs::remove_dir(sessions)?;
+    fs::remove_dir(root)?;
+    assert!(missing.state == State::SignIn);
+    assert!(invalid.state == State::Unavailable);
+    assert!(missing.windows.is_empty() && invalid.windows.is_empty());
+    Ok(())
 }
 
 #[test]

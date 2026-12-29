@@ -14,7 +14,7 @@ const file = fileURLToPath(new URL("../src/NookModules.tsx", import.meta.url));
 const { code } = await transformWithEsbuild(readFileSync(file, "utf8"), file, {
   format: "cjs", jsx: "automatic",
 });
-const load = runInThisContext("(function(require,module,exports){" + code + "\n})", { filename: file });
+const load = runInThisContext("(function(require,module,exports,document){" + code + "\n})", { filename: file });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const first = "C:\\Notes\\Draft.rtf";
 const second = "D:\\Music\\Track.ogg";
@@ -81,7 +81,8 @@ async function fixture(t, component, options = {}) {
     },
   };
   const mod = {exports:{}};
-  load(id => deps[id] ?? require(id), mod, mod.exports);
+  const document = {hidden:false,hasFocus:()=>true};
+  load(id => deps[id] ?? require(id), mod, mod.exports, document);
   function render() {
     s = r = effects.length = 0;
     return mod.exports[component]({ ru: options.ru ?? false });
@@ -98,7 +99,7 @@ async function fixture(t, component, options = {}) {
   await settle();
   return {
     add: mod.exports.addNookFiles,
-    calls, storage, handlers,
+    calls, storage, handlers, document,
     render,
     html: () => renderToStaticMarkup(render()),
     expire: () => { for (const fn of [...timeouts]) { timeouts.delete(fn); fn(); } },
@@ -211,6 +212,20 @@ test("a transport action wins over a stale read and the artwork is local only", 
   await ui.click("Previous track");
   await ui.click("Next track");
   assert.deepEqual(ui.calls.map(([,args])=>args.action),["read","read","play-pause","previous","next"]);
+});
+
+test("the player never polls while the panel is hidden or unfocused", async t => {
+  const ui = await fixture(t,"NookMedia");
+  assert.equal(ui.calls.length,1);
+  ui.document.hidden=true;
+  await ui.poll();
+  ui.document.hidden=false;
+  ui.document.hasFocus=()=>false;
+  await ui.poll();
+  assert.equal(ui.calls.length,1);
+  ui.document.hasFocus=()=>true;
+  await ui.poll();
+  assert.equal(ui.calls.length,2);
 });
 
 test("missing and failed media sessions recover on the next poll", async t => {

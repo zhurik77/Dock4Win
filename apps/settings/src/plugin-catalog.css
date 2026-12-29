@@ -1,19 +1,16 @@
 .plugin-catalog {
   min-height: 0;
-  max-height: min(510px, 100%);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
   color: var(--text);
   font-size: 13px;
   line-height: 1.3;
-  padding: 2px 6px 6px;
+  padding: 2px 3px 6px;
 }
 
 .plugin-catalog .pc-group {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-edge);
+  border-radius: var(--cc-radius);
+  box-shadow: var(--cc-depth);
 }
 
 .plugin-catalog .pc-master,
@@ -38,7 +35,7 @@
 .plugin-catalog p,
 .plugin-catalog h3 span,
 .plugin-catalog .pc-label small {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-dim);
   font-weight: 400;
 }
@@ -82,13 +79,25 @@
 }
 
 .plugin-catalog .pc-label small[data-status="ready"] {
-  color: color-mix(in srgb, var(--text) 80%, transparent);
+  color: var(--text-dim);
   user-select: text;
+}
+.plugin-catalog .pc-label small[data-status="ready"]::before {
+  content: "";
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  margin-inline-end: 6px;
+  background: #22b267;
 }
 
 .plugin-catalog .pc-label small:is([data-status="invalid"], [data-status="expired"],
   [data-status="stale"], [data-status="overflow"]) {
-  color: color-mix(in srgb, #f39816 60%, var(--text));
+  color: color-mix(in srgb, #f39816 45%, var(--text));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .plugin-catalog .pc-icon {
@@ -115,7 +124,7 @@
   min-height: 26px;
   border-radius: 20px;
   padding: 5px 12px;
-  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  color: var(--cc-fill);
   background: color-mix(in srgb, var(--accent) 11%, transparent);
   font-size: 12px;
   font-weight: 600;
@@ -123,7 +132,7 @@
 
 .plugin-catalog .pc-open {
   text-align: start;
-  border-radius: 12px;
+  border-radius: var(--cc-radius);
 }
 
 .plugin-catalog .pc-open > :last-child {
@@ -159,5 +168,12 @@
   background: var(--hover);
   font: 12px/1.45 Consolas, monospace;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: all;
+}
+
+@media (max-width:375px) {
+  .plugin-catalog .pc-row { gap:7px; padding-inline:8px; }
+  .plugin-catalog .pc-connect { padding-inline:8px; }
+  .plugin-catalog .pc-label small { white-space:normal; overflow-wrap:anywhere; }
 }

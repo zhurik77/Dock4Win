@@ -30,7 +30,7 @@ function* elements(node) {
   }
 }
 
-async function fixture(mode, { ru = false, overrides = {} } = {}) {
+async function fixture(mode, { ru = false, overrides = {}, focusOnOpen } = {}) {
   const calls = [], states = [], refs = [], effects = [];
   let closed = 0, stateIndex = 0, refIndex = 0, tree = [];
   const handlers = {
@@ -64,7 +64,7 @@ async function fixture(mode, { ru = false, overrides = {} } = {}) {
 
   function render() {
     stateIndex = refIndex = effects.length = 0;
-    let root = module.exports.Spaces({ mode, ru, close: () => { closed++; } });
+    let root = module.exports.Spaces({ mode, ru, focusOnOpen, close: () => { closed++; } });
     while (typeof root.type === "function") root = root.type(root.props);
     tree = [...elements(root)];
   }
@@ -117,6 +117,16 @@ async function fixture(mode, { ru = false, overrides = {} } = {}) {
     },
   };
 }
+
+test("direct opening focuses the input, toolbar arrows leave the input in the tab order",async()=>{
+  for (const mode of ["spaces","windows"]) {
+    const text = node=>node.type==="input" && node.props.type!=="checkbox";
+    assert.equal((await fixture(mode)).find(text).autoFocus,true);
+    const field=(await fixture(mode,{focusOnOpen:false})).find(text);
+    assert.equal(field.autoFocus,false);
+    assert.notEqual(field.tabIndex,-1);
+  }
+});
 
 test("arrows wrap in both directions and Enter activates a minimized window", async () => {
   const panel = await fixture("windows");

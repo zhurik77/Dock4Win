@@ -2,6 +2,32 @@ use super::*;
 use std::sync::mpsc::TryRecvError;
 
 #[test]
+fn stopping_detaches_a_busy_reader_without_exposing_its_last_sample() -> anyhow::Result<()> {
+    let usage = codex_usage::Usage::from_reading(muelle_shell::codex_status::Reading {
+        observed_at: 4_000,
+        limits: vec![],
+        session_tokens: Some(542),
+    })
+    .ok_or_else(|| anyhow::anyhow!("sample"))?;
+    let mut feed = Feed {
+        codex: Some(usage.clone()),
+        ..Default::default()
+    };
+    let pending = Arc::clone(&feed.cache);
+    let mut busy = pending.lock().map_err(|_| anyhow::anyhow!("cache"))?;
+    feed.stop();
+    busy.value = Some(usage);
+    assert!(feed.codex.is_none());
+    assert!(!Arc::ptr_eq(&feed.cache, &pending));
+    assert!(
+        feed.cache
+            .try_lock()
+            .is_ok_and(|cache| cache.value.is_none() && cache.next > Instant::now())
+    );
+    Ok(())
+}
+
+#[test]
 fn local_usage_requires_every_notch_preference() {
     let active = MenuBarWidgets {
         ultimate: true,
@@ -40,32 +66,6 @@ fn local_usage_requires_every_notch_preference() {
     ] {
         assert!(!codex_allowed(disabled));
     }
-}
-
-#[test]
-fn marker_is_explicit_bounded_and_revocable() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("muelle-codex-marker-{}", std::process::id()));
-    std::fs::create_dir(&dir)?;
-    let file = dir.join("codex-local.on");
-    assert!(!enabled_marker(&file));
-    for invalid in [
-        "",
-        "false",
-        "ENABLED",
-        "enabled\0",
-        "enabled\nextra",
-        &"enabled ".repeat(9),
-    ] {
-        std::fs::write(&file, invalid)?;
-        assert!(!enabled_marker(&file));
-    }
-    std::fs::write(&file, " enabled\r\n")?;
-    assert!(enabled_marker(&file));
-    std::fs::write(&file, format!("enabled{}", " ".repeat(33)))?;
-    assert!(!enabled_marker(&file));
-    std::fs::remove_file(&file)?;
-    assert!(!enabled_marker(&file));
-    std::fs::remove_dir(dir)
 }
 
 #[test]

@@ -1,0 +1,42 @@
+.cc-connections {
+  display:flex; flex-direction:column; padding:14px; gap:9px; font-size:13px;
+  min-width:0; color:var(--text); border-radius:30px;
+  background:var(--tile-glow),var(--tile-base);
+  box-shadow:var(--tile-stroke);
+}
+.cc-connections header,.cc-connections li {
+  display:flex; align-items:center; gap:9px;
+}
+.cc-connections h2 { font-size:17px; font-weight:650; flex:1; margin:0 }
+.cc-connections button {
+  background:var(--track); color:inherit; border-radius:22px; padding:7px 12px;
+  font-size:12px; font-weight:550; flex:none;
+}
+.cc-connections header button {
+  display:grid; place-items:center; font-size:20px; width:31px; height:31px; padding:0;
+}
+.cc-connections header button[data-action=back] {font-size:26px;line-height:24px;padding-bottom:3px}
+.cc-connections button:enabled:hover { background:#0879eb; color:white }
+.cc-connections button:disabled {opacity:.58}
+.cc-connections button[role=switch] {
+  display:flex; align-items:center; width:42px; height:25px; padding:3px;
+  border-radius:24px; background:#868c98; box-shadow:inset 0 1px 3px #0001;
+}
+.cc-connections button[aria-checked=true] {background:#0b83f8; justify-content:flex-end}
+.cc-connections button[role=switch] i {background:white; width:20px;height:20px;border-radius:50%;box-shadow:0 1px 3px #0003}
+.cc-connections ul {padding:0; margin:0; list-style:none}
+.cc-connections li {padding:8px 3px; min-height:47px}
+.cc-connections li+li {border-top:1px solid var(--cc-edge)}
+.cc-connections li div {min-width:0; flex:1}
+.cc-connections li svg {width:17px;height:17px;flex:none}
+.cc-connections li bdi {display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-weight:600}
+.cc-connections li span {font-weight:700; color:var(--cc-fill);font-size:19px;padding-right:6px}
+.cc-connections li small {font-size:11px; color:var(--text-dim)}
+.cc-connections p {margin:8px 3px;line-height:1.4;color:var(--text-dim)}
+.cc-connections [role=alert] {color:var(--text)}
+.cc-connections .conn-confirm {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:6px 2px}
+.conn-confirm span {flex-basis:100%}
+.conn-confirm button[data-action=confirm] {background:#c3332c;color:white}
+.cc-connections .conn-settings {background:transparent;color:var(--cc-fill)}
+.cc-connections li button[data-join] {color:white;background:#0668d4}
+.cc-connections li button[data-join]:hover {background:#005aba}

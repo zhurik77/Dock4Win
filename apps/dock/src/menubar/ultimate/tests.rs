@@ -160,6 +160,30 @@ fn hover_preview_opens_without_music_and_survives_the_gap() -> Result<()> {
         assert_eq!(bar.hover_island, Some(Island::Preview(name)));
         bar.island_hover_expand_at(&gfx, Island::Preview(name), point)?;
         assert_eq!(bar.panel, Some(Island::Preview(name)));
+        let panel_commands: Vec<_> = bar
+            .island_hits
+            .iter()
+            .filter_map(|hit| {
+                let IslandAction::Open(target) = hit.action else {
+                    return None;
+                };
+                let (left, top, right, bottom) = hit.bounds;
+                if top < (bar.bounds.bottom - bar.bounds.top) as f32 {
+                    return None;
+                }
+                assert!(left >= bar.panel_span.left && right <= bar.panel_span.right);
+                assert!(bottom > top && right > left);
+                Some(target)
+            })
+            .collect();
+        if name == "nook" {
+            assert_eq!(
+                panel_commands,
+                ["nook", "nook-media", "nook-files", "nook-ai", "control"]
+            );
+        } else {
+            assert_eq!(panel_commands.len(), 3);
+        }
         assert!(
             bar.island_hits
                 .iter()

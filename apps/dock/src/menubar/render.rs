@@ -915,9 +915,11 @@ impl MenuBar {
         }
         self.triggers_span = strip.span();
         let geometry = IslandGeometry::compact(self.triggers_span, look);
+        let mask_height =
+            super::preview::mask_height(look.panel, look.widgets, bar_height, look.scale);
         let (compact, compact_height, divider_inset) = match style {
             IslandStyle::Notch => (
-                island_surface(gfx, layers, geometry, bar_height)?,
+                island_surface(gfx, layers, geometry, mask_height)?,
                 bar_height,
                 px(7.0),
             ),

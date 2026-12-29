@@ -51,7 +51,7 @@ pub(super) fn add_item(items: &mut Vec<MenuItem>) {
         at..at,
         [
             MenuItem::Separator,
-            MenuItem::action(CMD_ICON_COLOR, text().icon_color),
+            MenuItem::symbol(CMD_ICON_COLOR, text().icon_color, crate::menu::glyph::COLOR),
         ],
     );
 }
@@ -78,7 +78,7 @@ impl App {
                 COLOR + index as u32,
                 name,
                 chosen == Some(IconPlate::Color(color)),
-                Some(swatch(color, SWATCH)),
+                Some(crate::menu::MenuIcon::Image(swatch(color, SWATCH))),
             ));
         }
         let custom = matches!(chosen, Some(IconPlate::Color(color)) if !PALETTE.contains(&color));

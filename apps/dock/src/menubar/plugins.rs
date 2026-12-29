@@ -4,8 +4,6 @@
 use super::{MenuBar, MenuBarWidgets, PLUGINS_CHANGED, codex_usage};
 use crate::gfx::Gfx;
 use std::{
-    io::Read,
-    path::Path,
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
@@ -25,43 +23,6 @@ fn codex_allowed(widgets: MenuBarWidgets) -> bool {
     widgets.plugins
         && widgets.nook_active()
         && widgets.nook_style != muelle_config::NookStyle::Minimal
-}
-
-// Neither installing a plugin nor enabling ordinary labels grants access to
-// Codex counters. An absent, redirected, malformed or oversized opt-in is off.
-fn enabled_marker(path: &Path) -> bool {
-    if !codex_usage::local_home(path)
-        || !path
-            .ancestors()
-            .skip(1)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .all(codex_usage::ordinary_dir)
-    {
-        return false;
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        options.custom_flags(OPEN_REPARSE_POINT);
-    }
-    let Ok(file) = options.open(path) else {
-        return false;
-    };
-    const LIMIT: u64 = 32;
-    let Ok(meta) = file.metadata() else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() > LIMIT || codex_usage::linked(&meta) {
-        return false;
-    }
-    let mut text = String::new();
-    matches!(file.take(LIMIT + 1).read_to_string(&mut text), Ok(size) if size <= LIMIT as usize)
-        && text.trim() == "enabled"
 }
 
 struct UsageCache<T> {
@@ -137,7 +98,18 @@ impl Default for Feed {
 
 impl Feed {
     pub(super) fn stop(&mut self) {
-        self.watch = None;
+        let running = self.watch.take().is_some();
+        if self.codex.take().is_none() && !running {
+            return;
+        }
+        // Never block the UI on a pending filesystem scan. Detach the old
+        // worker's cache, preserving the deadline across a quick hide/reveal.
+        let next = self
+            .cache
+            .try_lock()
+            .map(|cache| cache.next)
+            .unwrap_or_else(|_| Instant::now() + USAGE_PERIOD);
+        self.cache = Arc::new(Mutex::new(UsageCache::new(next)));
     }
 
     fn start(&mut self, window: isize, codex_allowed: bool) {
@@ -162,12 +134,13 @@ impl Feed {
                     tx,
                     INTERVAL,
                     || {
-                        let enabled = codex_allowed
-                            && enabled_marker(
-                                &muelle_config::plugins::directory()
-                                    .join(".catalog/codex-local.on"),
-                            );
-                        let usage = sample(&cache, enabled, Instant::now(), codex_usage::read);
+                        let enabled =
+                            codex_allowed && muelle_config::plugins::local_codex_enabled();
+                        let usage = sample(&cache, enabled, Instant::now(), || {
+                            let usage = codex_usage::read()?;
+                            // Permission may have changed during the scan.
+                            muelle_config::plugins::local_codex_enabled().then_some(usage)
+                        });
                         (muelle_config::plugins::read(), usage)
                     },
                     || {

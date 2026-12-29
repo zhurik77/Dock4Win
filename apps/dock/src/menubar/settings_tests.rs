@@ -62,6 +62,35 @@ fn merging_affects_only_the_notch_flyout() {
     assert!(preview::attaches("nook", merged));
     assert!(!preview::attaches("windows", merged));
     assert!(!preview::attaches("nook", unified()));
+    let panel = Some(Island::Preview("nook"));
+    for scale in [1., 1.25, 1.5, 2.] {
+        let height = (HEIGHT * scale).round();
+        assert_eq!(preview::mask_height(None, merged, height, scale), height);
+        assert_eq!(
+            preview::mask_height(panel, unified(), height, scale),
+            height
+        );
+        assert_eq!(
+            preview::mask_height(Some(Island::Music), merged, height, scale),
+            height
+        );
+        let joined = preview::mask_height(panel, merged, height, scale);
+        assert!(
+            joined >= height + 22. * scale && joined < height + preview::height("nook") * scale
+        );
+    }
+}
+
+#[test]
+fn ai_meter_click_stays_within_its_own_segment() {
+    let span = Span {
+        left: 158.,
+        right: 303.,
+    };
+    let hit = notch::meter_hit(span, 35.);
+    assert!(matches!(hit.action, IslandAction::Open("nook-ai")));
+    assert!(hit.at(158., 0.) && hit.at(302., 34.));
+    assert!(!hit.at(157., 1.) && !hit.at(303., 12.) && !hit.at(200., 35.));
 }
 
 #[test]

@@ -98,9 +98,6 @@ pub struct Strings {
 
     /// The full-screen launcher.
     pub search_apps: &'static str,
-    pub pinned: &'static str,
-    pub recommended: &'static str,
-    pub all_apps: &'static str,
     pub lock: &'static str,
     pub sleep: &'static str,
     pub sign_out: &'static str,

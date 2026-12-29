@@ -70,7 +70,7 @@ pub fn graphics_error(error: &anyhow::Error) {
         }
     } else {
         muelle_shell::log::line(
-            "fallo gráfico repetido antes de 60 s; se detiene Muelle y se devuelve la barra de Windows",
+            "Repeated graphics failure within 60 seconds. Closing Dock4Win and restoring the Windows taskbar.",
         );
     }
     // SAFETY: Drawing and UI dispatch run on the dock's UI thread. Wake its

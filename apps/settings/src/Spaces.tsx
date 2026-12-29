@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-type Props = { mode: "windows" | "spaces"; ru: boolean; close: () => void };
+type Props = { mode: "windows" | "spaces"; ru: boolean; close: () => void; focusOnOpen?: boolean };
 type AppWindow = { key: string; app: string; title: string; icon: string | null; minimized: boolean };
 type Layout = { name: string; count: number };
 type Report = { restored: number; total: number };
@@ -48,7 +48,7 @@ export function Spaces(props: Props) {
   return <SpacePanel key={props.mode} {...props} />;
 }
 
-function SpacePanel({ mode, ru, close }: Props) {
+function SpacePanel({ mode, ru, close, focusOnOpen = true }: Props) {
   const switching = mode === "windows";
   const [windows, setWindows] = useState<AppWindow[]>([]);
   const [layouts, setLayouts] = useState<Layout[]>([]);
@@ -82,7 +82,9 @@ function SpacePanel({ mode, ru, close }: Props) {
     }).finally(() => {
       if (current) {
         setBusy(false);
-        field.current?.focus();
+        // The toolbar keeps arrow-key focus while switching sections. Refresh
+        // is an explicit action inside the panel and returns to the field.
+        if (refresh > 0) field.current?.focus();
       }
     });
     return () => { current = false; };
@@ -167,7 +169,7 @@ function SpacePanel({ mode, ru, close }: Props) {
     {switching ? <>
       <div className="sp-search">
         <Mark glyph="search" />
-        <input ref={field} type="search" autoFocus role="combobox" aria-controls="sp-options"
+        <input ref={field} type="search" autoFocus={focusOnOpen} role="combobox" aria-controls="sp-options"
           aria-activedescendant={choice ? "sp-option-" + index : undefined} aria-expanded={true}
           aria-label={search} placeholder={search} value={value}
           onChange={event => { setValue(event.target.value); setIndex(0); }}
@@ -188,7 +190,7 @@ function SpacePanel({ mode, ru, close }: Props) {
     </> : <>
       <form className="sp-new" onSubmit={event => { event.preventDefault(); save(); }}>
         <div className="sp-entry">
-          <input ref={field} autoFocus value={value} maxLength={40} placeholder={label} aria-label={label}
+          <input ref={field} autoFocus={focusOnOpen} value={value} maxLength={40} placeholder={label} aria-label={label}
             onChange={event => setValue(event.target.value)} />
           <button type="submit" className="sp-primary" disabled={busy || !value.trim() || !selected.length}>
             {ru ? "Сохранить" : "Save"}

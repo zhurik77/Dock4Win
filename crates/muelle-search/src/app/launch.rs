@@ -151,6 +151,14 @@ pub(super) fn place_below_dock(dock: u32, launcher: HWND, mirror: Option<HWND>) 
     }
 }
 
+/// Keep Win's first frame ready and at most one screen of Spotlight results.
+/// The request set and decoded icons must be pruned with the same keys.
+fn idle_keys<'a>(grid: Vec<String>, results: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    grid.into_iter()
+        .chain(results.take(crate::search::MAX_ROWS).map(str::to_owned))
+        .collect()
+}
+
 impl App {
     /// Fills the launcher for a screen of this size, with what Start showed
     /// last until it is read again.
@@ -222,10 +230,16 @@ impl App {
         } else {
             Vec::new()
         };
-        let kept: HashSet<String> = kept.into_iter().collect();
-        let stays = |key: &str| !key.starts_with(launchpad::LARGE) || kept.contains(key);
+        let results = self
+            .rows
+            .iter()
+            .filter(|row| matches!(row.entry.kind, Kind::App | Kind::Folder | Kind::File))
+            .map(|row| row.entry.target.as_str());
+        let kept = idle_keys(kept, results);
+        let stays = |key: &str| kept.contains(key);
         self.renderer.retain_icons(stays);
         self.icons_requested.retain(|key| stays(key));
+        self.icons_requested.shrink_to_fit();
     }
 
     /// Warm a single page before the monitor and its scale are known.
@@ -625,6 +639,21 @@ mod tests {
         SW_SHOWNOACTIVATE, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
     use windows::core::w;
+
+    #[test]
+    fn idle_icons_keep_the_first_grid_and_only_reusable_results() {
+        let large = launchpad::large("editor");
+        let other = launchpad::large("other");
+        let warm = idle_keys(vec![large.clone()], ["one", "two", "one"].into_iter());
+        assert!(warm.contains(&large));
+        assert!(!warm.contains(&other));
+        assert!(warm.contains("one") && warm.contains("two"));
+        let names = (0..1000).map(|id| id.to_string()).collect::<Vec<_>>();
+        let limited = idle_keys(vec![large.clone()], names.iter().map(String::as_str));
+        assert_eq!(limited.len(), crate::search::MAX_ROWS + 1);
+        assert!(limited.contains(&large) && !limited.contains("999"));
+        assert!(idle_keys(Vec::new(), std::iter::empty()).is_empty());
+    }
 
     #[test]
     fn needs_reordering_skips_work_when_launcher_and_mirror_are_already_below_dock() {

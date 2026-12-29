@@ -124,7 +124,11 @@ fn sound_items(outputs: &[Device], inputs: &[Device]) -> Vec<MenuItem> {
         }
         items.push(MenuItem::Separator);
     }
-    items.push(MenuItem::action(SETTINGS, text.sound_settings));
+    items.push(MenuItem::symbol(
+        SETTINGS,
+        text.sound_settings,
+        menu::glyph::SETTINGS,
+    ));
     items
 }
 
@@ -143,7 +147,11 @@ fn power_items(current: Option<PowerMode>) -> Vec<MenuItem> {
         });
     }
     items.push(MenuItem::Separator);
-    items.push(MenuItem::action(SETTINGS, text.battery_settings));
+    items.push(MenuItem::symbol(
+        SETTINGS,
+        text.battery_settings,
+        menu::glyph::SETTINGS,
+    ));
     items
 }
 

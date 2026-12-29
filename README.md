@@ -20,6 +20,8 @@ Choose **Search → Search style → Both** to use both shortcuts. [Set up the i
 
 ## Install Dock4Win 0.2.0
 
+The links below point to the published release. Build this branch from source to try features marked 0.3.0.
+
 You need Windows 11 x64 and the Microsoft Edge WebView2 Runtime for Settings and desktop panels. The installer targets the current Windows user.
 
 1. Open the [0.2.0 release](https://github.com/zhurik77/Dock4Win/releases/tag/v0.2.0). Download [Dock4Win_0.2.0_x64-setup.exe](https://github.com/zhurik77/Dock4Win/releases/download/v0.2.0/Dock4Win_0.2.0_x64-setup.exe) and [SHA256SUMS.txt](https://github.com/zhurik77/Dock4Win/releases/download/v0.2.0/SHA256SUMS.txt).
@@ -120,7 +122,15 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
 
 1. In **Menu bar**, enable **Media player** and **System monitor**. For a live equalizer, enable **System audio spectrum** and **Notch → Music visualizer**.
 2. In **Notch**, turn on **Interactive notch**, choose **CPU, memory, network** and enable **Expand on hover**. Hover over the notch or a top menu name for quick actions. Click the notch to open its full panel.
-3. For account limits, turn on **Menu bar → AI usage** and leave **Separate AI usage** off. With an active signed-in client, the percentage shows the share of a quota used. A reset time is shown when supplied by the provider. For local Codex counters only, turn off **AI usage** and follow the [opt-in instructions](scripts/plugins/README.md#local-codex-meter).
+3. In 0.3.0, enable plugins under **Menu bar**. Choose **AI** in the notch or **Notch → Codex · On this PC → Turn on**. Each ring shows the share of a quota used. Check the remaining percentage, reset time and sample age alongside it. The token total covers the latest session with available data. It is not a bill.
+4. To query providers, enable **Menu bar → Online AI usage** separately. If both sources are enabled, the online Codex indicator takes precedence on the bar. The **AI** tab still shows the local summary.
+
+**Keyboard navigation.** Type the first letters of a command in an open context menu. Both Cyrillic and Latin input work. Home and End jump to the first and last item. Use arrow keys on the notch or Control Center tab strip. Esc closes the panel.
+
+<p align="center">
+  <img src="assets/screenshots/codex-demo.png" width="570" alt="Dock4Win · Codex"><br>
+  <em>Two quota windows and a session token total with sample data.</em>
+</p>
 
 <details>
 <summary>Notch settings, monitor layout and hover controls</summary>
@@ -134,7 +144,36 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
   <em>An example track and simulated spectrum shown in the media panel.</em>
 </p>
 
-Reorder or hide the Today, Media, Files, Timer and Note modules in **Customize notch**. Drop up to 12 local files on the shelf. Removing an entry leaves the file intact. The timer remembers its deadline when the panel closes. No background alarm sounds while the panel is closed.
+Reorder or hide the Today, Media, Files, Timer, Note and AI modules in **Customize notch**. Drop up to 12 local files on the shelf. Removing an entry leaves the file intact. The timer remembers its deadline when the panel closes. No background alarm sounds while the panel is closed.
+
+## Control Center and memory in 0.3.0
+
+| Control Center | Notification Center |
+| --- | --- |
+| ![Connectivity, volume and system load](assets/screenshots/control-demo.png) | ![Calendar, clock, widgets and events](assets/screenshots/notifications-demo.png) |
+
+*Menu and panel screenshots use sample data. The panels above show the Russian locale.*
+
+<details>
+<summary>Wi-Fi and Bluetooth controls with sample networks and devices</summary>
+
+| Bluetooth | Wi-Fi |
+| --- | --- |
+| ![Bluetooth device list and pairing](assets/screenshots/bluetooth-demo.png) | ![Wi-Fi profiles and signal strength](assets/screenshots/wifi-demo.png) |
+
+</details>
+
+The Windows compositor follows the rounded edges of each control. Click between tiles to return to the desktop. Use the bottom strip for notifications, windows, spaces and plugins. Media transport follows the active Windows media session. The brightness slider appears only when a single monitor reports a usable DDC/CI range. Otherwise **Display** opens Windows display settings.
+
+- **Network** opens nearby Wi-Fi networks. Select a saved network to reconnect through its Windows profile. New networks, credentials and ambiguous names go through Windows. If the list is unavailable, check Windows location permissions or use **Open in Windows**.
+- **Bluetooth** lists paired devices. Search for nearby devices and choose **Pair** to start Windows pairing. A compatible paired BLE peripheral can request a temporary GATT connection for up to 60 seconds while the settings process stays open. Use Windows for classic audio connections and duplicate device names.
+- Both panels show a radio switch when Windows exposes one. Turning a radio off requires confirmation and can disconnect input devices or the network. The panels never request Wi-Fi passwords or Bluetooth PINs.
+
+Open **Control Center → Memory** in the top bar. The snapshot reports available physical RAM, Dock4Win private commit including its WebView2 children and the five largest process groups. Private commit includes pages outside physical memory. The list is generated on demand and is never saved. Protected processes may be missing.
+
+Choose **Startup apps** to review login items. If [WinRust Task Manager](https://github.com/HuhDept/WinRust) is installed in its standard `Program Files\rtaskmgr` location, the panel offers to open it. Otherwise it offers Windows Task Manager and a link to WinRust. Dock4Win does not install WinRust, replace the shell or terminate other apps.
+
+Search releases excess cached icons three seconds after closing. After 45 seconds of inactivity it lowers its own memory priority, restoring the previous priority on reopen.
 
 ## Keyboard shortcuts
 
@@ -163,12 +202,12 @@ The bar reads local JSON about every five seconds and shows up to three labels w
 
 ## Privacy
 
-**Update checks, AI usage and weather are enabled by default** unless disabled during setup or in existing preferences. You can change each setting separately.
+In 0.3.0, update checks and weather are enabled by default. **Local Codex statistics and online AI usage each need their own opt-in.** Upgrading preserves your preferences.
 
 | Feature | What it accesses |
 | --- | --- |
 | Updates and wallpaper | When **System → Check automatically** is on, opening Settings checks [GitHub Releases](https://github.com/zhurik77/Dock4Win/releases). **Open release** opens your browser. You choose whether to download and install. Gallery wallpapers are fetched from GitHub. |
-| AI usage | For active clients, Dock4Win can read existing sign-in credentials and request quota data from [OpenAI](https://chatgpt.com/), [Anthropic](https://www.anthropic.com/), [Google](https://ai.google.dev/), [OpenCode](https://opencode.ai/) or [Z.ai](https://z.ai/). Local session logs can also supply counters. The separate opt-in Codex meter uses recent local log counters without account requests. |
+| AI usage | For active clients, Dock4Win can read existing sign-in credentials and request quota data from [OpenAI](https://chatgpt.com/), [Anthropic](https://www.anthropic.com/), [Google](https://ai.google.dev/), [OpenCode](https://opencode.ai/) or [Z.ai](https://z.ai/). This monitor never falls back to local logs. The [local Codex summary](scripts/plugins/README.md#local-codex-meter) reads recent counters without account requests. Data is marked stale after 30 minutes and excluded after 24 hours. |
 | Claude notices | Enabling this option adds hooks to Claude Code settings and makes a backup. Turning it off removes the hooks. |
 | Weather | City search uses [Open-Meteo](https://open-meteo.com/) with [GeoNames](https://www.geonames.org/). With Windows location access, automatic city lookup can use [BigDataCloud](https://www.bigdatacloud.com/). Forecasts send approximate coordinates to Open-Meteo or [MET Norway](https://www.met.no/en). |
 | Search and panels | File indexing and search history stay local. Opening a web search sends the query to your selected engine. Shelf paths, notes and timer settings are stored locally. Notification previews are temporary. |

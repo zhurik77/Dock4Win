@@ -30,6 +30,52 @@ pub enum Kind {
     Notice,
 }
 
+/// Four immutable UTF-8 views in one allocation. Offsets are measured only
+/// after appending complete strings. No splitting or allocation while typing.
+#[derive(Clone, Debug)]
+struct NameKeys {
+    text: Box<str>,
+    lower_end: usize,
+    words_end: usize,
+    compact_end: usize,
+}
+
+impl NameKeys {
+    fn new(name: &str) -> Self {
+        let mut text = name.to_lowercase();
+        let words = split_words(name);
+        let lower_end = text.len();
+        text.reserve(words.len() * 2 + 4);
+        text.push_str(&words);
+        let words_end = text.len();
+        text.extend(words.chars().filter(|&ch| ch != ' '));
+        let compact_end = text.len();
+        text.extend(words.split(' ').filter_map(|word| word.chars().next()));
+        Self {
+            text: text.into_boxed_str(),
+            lower_end,
+            words_end,
+            compact_end,
+        }
+    }
+
+    fn lower(&self) -> &str {
+        &self.text[..self.lower_end]
+    }
+
+    fn words(&self) -> &str {
+        &self.text[self.lower_end..self.words_end]
+    }
+
+    fn compact(&self) -> &str {
+        &self.text[self.words_end..self.compact_end]
+    }
+
+    fn initials(&self) -> &str {
+        &self.text[self.compact_end..]
+    }
+}
+
 /// Something that can be searched for and opened.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -43,14 +89,7 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
     /// Replaces the usual second line.
     note: Option<Box<str>>,
-    /// Lowercased name.
-    lower: String,
-    /// Lowercased name with word boundaries (including camel case) as spaces.
-    words: String,
-    /// `words` with spaces stripped, for separator-insensitive prefix checks.
-    compact: String,
-    /// First character of each word in `words`, for initialism matching ("vsc").
-    initials: String,
+    keys: NameKeys,
     /// Precomputed path-depth penalty for files and folders.
     depth_penalty: i32,
     /// Cached check for `"uninstall"` in `lower`.
@@ -82,25 +121,19 @@ impl Entry {
     pub fn new(kind: Kind, name: impl Into<String>, target: impl Into<String>) -> Self {
         let name = name.into();
         let target = target.into();
-        let lower = name.to_lowercase();
-        let words = split_words(&name);
-        let compact: String = words.chars().filter(|&c| c != ' ').collect();
-        let initials: String = words.split(' ').filter_map(|w| w.chars().next()).collect();
+        let keys = NameKeys::new(&name);
         let depth_penalty = if matches!(kind, Kind::File | Kind::Folder) {
             target.bytes().filter(|&b| b == b'\\').count().min(20) as i32 * 4
         } else {
             0
         };
-        let is_uninstall = lower.contains("uninstall");
+        let is_uninstall = keys.lower().contains("uninstall");
         Self {
             kind,
             name,
             target,
             modified: None,
-            lower,
-            words,
-            compact,
-            initials,
+            keys,
             depth_penalty,
             is_uninstall,
             note: None,
@@ -204,7 +237,7 @@ impl<'a> PreparedQuery<'a> {
 /// How well `q` (already lowercased and trimmed) matches the entry's name.
 fn match_score(q: &PreparedQuery<'_>, entry: &Entry) -> Option<i32> {
     let query = q.query;
-    let name = entry.lower.as_str();
+    let name = entry.keys.lower();
     if name == query {
         return Some(1000);
     }
@@ -215,18 +248,18 @@ fn match_score(q: &PreparedQuery<'_>, entry: &Entry) -> Option<i32> {
         return Some(800);
     }
     // Ignoring separators: "wifi" finds "Wi-Fi", "7zip" finds "7-Zip".
-    if q.alnum_sep_only && entry.compact.starts_with(q.alnum.as_str()) {
-        return Some(if entry.compact.len() == q.alnum.len() {
+    if q.alnum_sep_only && entry.keys.compact().starts_with(q.alnum.as_str()) {
+        return Some(if entry.keys.compact().len() == q.alnum.len() {
             900
         } else {
             700
         });
     }
-    if starts_a_word(&entry.words, query) {
+    if starts_a_word(entry.keys.words(), query) {
         return Some(650);
     }
     // Initials: "vsc" finds "Visual Studio Code".
-    if query.len() >= 2 && entry.initials.starts_with(query) {
+    if query.len() >= 2 && entry.keys.initials().starts_with(query) {
         return Some(600);
     }
     if q.tokens.len() >= 2 && q.tokens.iter().all(|t| name.contains(t)) {
@@ -238,7 +271,7 @@ fn match_score(q: &PreparedQuery<'_>, entry: &Entry) -> Option<i32> {
     // Loose subsequence matching is only useful on the short app list; on
     // thousands of file names it mostly produces noise.
     if matches!(entry.kind, Kind::App | Kind::Setting) && q.char_len >= 3 {
-        return subsequence_score(query, &entry.words);
+        return subsequence_score(query, entry.keys.words());
     }
     None
 }
@@ -287,7 +320,7 @@ fn rank(q: &PreparedQuery<'_>, entry: &Entry, history: &History, mut score: i32)
         _ => 0,
     };
     // Prefer short names and files near the top of the tree.
-    score -= entry.lower.len().min(60) as i32;
+    score -= entry.keys.lower().len().min(60) as i32;
     score -= entry.depth_penalty;
     if entry.is_uninstall && !q.starts_with_unins {
         score -= 400;
@@ -398,7 +431,7 @@ fn scan<'a>(
 #[inline]
 fn cmp_ranked(a: &(i32, &Entry), b: &(i32, &Entry)) -> Ordering {
     b.0.cmp(&a.0)
-        .then_with(|| a.1.lower.cmp(&b.1.lower))
+        .then_with(|| a.1.keys.lower().cmp(b.1.keys.lower()))
         .then_with(|| a.1.target.cmp(&b.1.target))
 }
 
@@ -592,8 +625,8 @@ fn badge(query: &str, entry: &Entry, history: &History) -> Option<String> {
         return Some(query.to_string());
     }
     let named = matches!(entry.kind, Kind::App | Kind::Setting);
-    (named && length >= 2 && entry.initials.starts_with(query))
-        .then(|| entry.initials.chars().take(MAX_BADGE).collect())
+    (named && length >= 2 && entry.keys.initials().starts_with(query))
+        .then(|| entry.keys.initials().chars().take(MAX_BADGE).collect())
 }
 
 fn notice(section: &'static str, title: impl Into<String>, note: &str) -> Row {
@@ -990,6 +1023,34 @@ mod tests {
         assert_eq!(unicode.name_suffix("📝 b"), Some("udget.xlsx"));
         let different_bytes = Entry::new(Kind::App, "Kelvin", "");
         assert_eq!(different_bytes.name_suffix("k"), Some("elvin"));
+    }
+
+    #[test]
+    fn packed_keys_preserve_matching_for_every_name_form() {
+        assert!(std::mem::size_of::<NameKeys>() <= std::mem::size_of::<[String; 2]>());
+        for name in [
+            "",
+            "###",
+            "abc",
+            "GUID-A1.txt",
+            "foo Bar_Baz",
+            "Office365",
+            "ПланПроекта.docx",
+            "東京 2027",
+            "İstanbul",
+            "ΟΣ",
+            "📝 Budget.xlsx",
+            "кириллица",
+        ] {
+            let words = split_words(name);
+            let compact: String = words.chars().filter(|&ch| ch != ' ').collect();
+            let initials: String = words.split(' ').filter_map(|s| s.chars().next()).collect();
+            let keys = NameKeys::new(name);
+            assert_eq!(keys.lower(), name.to_lowercase());
+            assert_eq!(keys.words(), words);
+            assert_eq!(keys.compact(), compact);
+            assert_eq!(keys.initials(), initials);
+        }
     }
 
     fn settings() -> SearchConfig {

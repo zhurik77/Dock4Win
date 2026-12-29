@@ -258,11 +258,20 @@ fn load_should_give_older_files_the_new_behavior_defaults() {
     assert!(config.check_updates);
     // Fork builds must not install upstream releases by default.
     assert!(!config.auto_update);
-    assert!(config.ai_usage);
+    assert!(!config.ai_usage);
     assert!(config.menu_bar_music);
     assert!(!config.accessory_battery);
     assert!(!config.show_minimized);
     assert!(config.jump_lists);
+}
+
+#[test]
+fn network_usage_requires_an_explicit_preference() {
+    let path = scratch("network-opt-in");
+    save(&path, &Config::default()).unwrap();
+    assert!(!load(&path).unwrap().unwrap().ai_usage);
+    fs::write(&path, r#"{"version":1,"aiUsage":true}"#).unwrap();
+    assert!(load(&path).unwrap().unwrap().ai_usage);
 }
 
 #[test]

@@ -9,7 +9,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use muelle_config::{
     Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchStyle, SearchTheme,
 };
-use muelle_shell::power;
 use muelle_shell::search_link;
 use muelle_shell::system::{accent_color, transparency_enabled, uses_light_theme};
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -24,7 +23,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateMutexW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    CreateMutexW, GetCurrentProcess, GetProcessInformation, INFINITE, MEMORY_PRIORITY,
+    MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW, OpenProcess, PROCESS_SYNCHRONIZE,
+    ProcessMemoryPriority, SetProcessInformation, WaitForSingleObject,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
@@ -93,10 +94,13 @@ const CARET_TIMER: usize = 1;
 /// Reclaims the shortcut if Settings never gives it back.
 const RESUME_TIMER: usize = 2;
 const RESUME_AFTER_MS: u32 = 30_000;
-/// Gives idle memory back once the window has been hidden and quiet this long,
-/// as the dock does.
+/// Release drawing surfaces after short pauses, preserving the first page.
 const REST_TIMER: usize = 3;
 const REST_AFTER_MS: u32 = 3_000;
+/// Leave fast toggles alone. Longer idle periods let Windows prefer our
+/// search worker's pages for reclamation when other applications need RAM.
+const IDLE_TIMER: usize = 9;
+const IDLE_AFTER_MS: u32 = 45_000;
 const ICON_CACHE_LIMIT: usize = 1000;
 /// Hides the launcher once it has faded out.
 const LEAVE_TIMER: usize = 4;
@@ -193,6 +197,7 @@ struct App {
     config_stamp: Option<SystemTime>,
     history: History,
     renderer: Renderer,
+    saved_priority: Option<MEMORY_PRIORITY>,
     field: TextField,
     rows: Vec<Row>,
     selected: usize,
@@ -442,6 +447,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         indexed_at: Instant::now(),
         catalog: Vec::new(),
         page_icons: HashSet::new(),
+        saved_priority: None,
         icon_requests,
         icon_results,
         wallpaper: crate::wallpaper::Wallpaper::new(window, WM_APP_WALLPAPER),
@@ -487,7 +493,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         is_auto_theme(app.config.theme, app.appearance),
     );
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    rest_later(window);
+    schedule_idle(window);
     Ok(())
 }
 
@@ -1423,6 +1429,11 @@ impl App {
 }
 
 fn show(window: HWND, launcher: bool) {
+    // SAFETY: Own window and timer. Restore priority before preparing the frame.
+    unsafe {
+        let _ = KillTimer(Some(window), IDLE_TIMER);
+    }
+    with_app(|app| update_priority(&mut app.saved_priority, false));
     // Pick up edits made to the settings file since it was last read.
     let changed = with_app(|app| modified(&app.config_path) != app.config_stamp);
     if changed == Some(true) {
@@ -1604,7 +1615,15 @@ fn vanish(window: HWND) {
         let _ = ShowWindow(window, SW_HIDE);
     }
     with_app(|app| app.leaving = false);
+    schedule_idle(window);
+}
+
+fn schedule_idle(window: HWND) {
     rest_later(window);
+    // SAFETY: Own hidden window. Background icon deliveries only reset REST_TIMER.
+    unsafe {
+        SetTimer(Some(window), IDLE_TIMER, IDLE_AFTER_MS, None);
+    }
 }
 
 /// Arranges to rest, unless the window shows. Work done while hidden, such as
@@ -1619,23 +1638,67 @@ fn rest_later(window: HWND) {
     }
 }
 
-/// Releases what drawing needs and hands the memory in use back to Windows,
-/// which brings back what the next search touches.
+/// Release actual allocations, keeping the index ready for a fast reopen.
 fn rest(window: HWND) {
     // SAFETY: Our own timer and window.
     let visible = unsafe {
         let _ = KillTimer(Some(window), REST_TIMER);
         IsWindowVisible(window).as_bool()
     };
-    let released = !visible
-        && with_app(|app| {
+    if !visible {
+        with_app(|app| {
             app.narrowing.clear();
             app.renderer.release();
             app.forget_launcher_icons();
-        })
-        .is_some();
-    if released {
-        power::trim_memory();
+        });
+    }
+}
+
+fn priority_target(
+    idle: bool,
+    current: MEMORY_PRIORITY,
+    saved: Option<MEMORY_PRIORITY>,
+) -> Option<MEMORY_PRIORITY> {
+    match (idle, saved) {
+        (true, None) if current.0 > MEMORY_PRIORITY_LOW.0 => Some(MEMORY_PRIORITY_LOW),
+        (false, previous) if current == MEMORY_PRIORITY_LOW => previous,
+        _ => None,
+    }
+}
+
+fn update_priority(saved: &mut Option<MEMORY_PRIORITY>, idle: bool) {
+    if idle == saved.is_some() {
+        return;
+    }
+    let mut info = MEMORY_PRIORITY_INFORMATION::default();
+    let size = size_of::<MEMORY_PRIORITY_INFORMATION>() as u32;
+    // SAFETY: Both calls use this worker's pseudo-handle with the exact
+    // buffer type and size required for ProcessMemoryPriority.
+    unsafe {
+        let process = GetCurrentProcess();
+        if GetProcessInformation(process, ProcessMemoryPriority, (&raw mut info).cast(), size)
+            .is_err()
+        {
+            return;
+        }
+        let Some(target) = priority_target(idle, info.MemoryPriority, *saved) else {
+            // An outside policy may have changed the priority while hidden.
+            *saved = None;
+            return;
+        };
+        let next = MEMORY_PRIORITY_INFORMATION {
+            MemoryPriority: target,
+        };
+        if SetProcessInformation(
+            process,
+            ProcessMemoryPriority,
+            (&raw const next).cast(),
+            size,
+        )
+        .is_ok()
+        {
+            *saved = idle.then_some(info.MemoryPriority);
+        }
     }
 }
 
@@ -2010,6 +2073,17 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
             rest(window);
             Action::None
         }
+        WM_TIMER if wparam.0 == IDLE_TIMER => {
+            // SAFETY: This may be a queued message from before show().
+            let hidden = unsafe {
+                let _ = KillTimer(Some(window), IDLE_TIMER);
+                !IsWindowVisible(window).as_bool()
+            };
+            if hidden {
+                with_app(|app| update_priority(&mut app.saved_priority, true));
+            }
+            Action::None
+        }
         WM_TIMER if wparam.0 == RESUME_TIMER => {
             suspend_hotkey(window, false);
             Action::None
@@ -2187,6 +2261,28 @@ unsafe extern "system" fn window_procedure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_priority_only_undoes_a_change_we_made() {
+        use windows::Win32::System::Threading::{
+            MEMORY_PRIORITY_NORMAL as normal, MEMORY_PRIORITY_VERY_LOW as very_low,
+        };
+        assert_eq!(
+            priority_target(true, normal, None),
+            Some(MEMORY_PRIORITY_LOW)
+        );
+        assert_eq!(priority_target(true, very_low, None), None);
+        assert_eq!(
+            priority_target(true, MEMORY_PRIORITY_LOW, Some(normal)),
+            None
+        );
+        assert_eq!(
+            priority_target(false, MEMORY_PRIORITY_LOW, Some(normal)),
+            Some(normal)
+        );
+        assert_eq!(priority_target(false, MEMORY_PRIORITY_LOW, None), None);
+        assert_eq!(priority_target(false, very_low, Some(normal)), None);
+    }
 
     #[test]
     fn mission_launch_uses_the_dock_sibling_and_only_one_fixed_argument() {

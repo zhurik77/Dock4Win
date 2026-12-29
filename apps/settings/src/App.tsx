@@ -466,7 +466,7 @@ export function App() {
   const previousLook = restoreLook(lookHistory, config);
   const tintAvailable = config.menuBar && !config.menuBarSmartHide && !config.menuBarAutoHide;
   const islandAvailable = config.menuBar && (config.ultimate || config.menuBarMusic || config.aiUsage);
-  const openPanel = async (page: "control" | "plugins" | "nook") => {
+  const openPanel = async (page: "control" | "plugins" | "nook" | "nook-ai") => {
     setPanelFailed(false);
     if (!await flushSettings()) return;
     try { await invoke("open_center", { page }); }
@@ -1379,6 +1379,7 @@ export function App() {
                 </Row>}
                 {nookOn && <div className="ultimate-actions">
                   <button className="push" type="button" onClick={configureNook}>{t.nookSettings}</button>
+                  <button className="push" type="button" onClick={() => openPanel("nook-ai")}>Codex · {language === "ru" ? "На этом ПК" : "On this PC"}</button>
                   {panelFailed && <span className="row-hint" role="alert">{t.panelUnavailable}</span>}
                 </div>}
               </Card>}

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInThisContext } from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithEsbuild } from "vite";
@@ -12,8 +13,17 @@ const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), file
   format: "cjs", jsx: "automatic",
 });
 const module = { exports: {} };
-new Function("require", "module", "exports", code)(createRequire(filename), module, module.exports);
+const load = runInThisContext("(function(require,module,exports,window,document){" + code + "\n})", { filename });
+const require = createRequire(filename);
+load(require, module, module.exports);
 const { monthGrid, widgetSettings, alertEvents, NotificationCenter } = module.exports;
+
+test("local and UTC clocks use 24-hour time even at midnight", () => {
+  const { time } = module.exports;
+  assert.equal(time(new Date("2026-03-01T00:07:45Z"),true), "00:07");
+  assert.equal(time(new Date(2026, 2, 1, 0, 9)), "00:09");
+  assert.equal(time(new Date(2026, 2, 1, 23, 58)), "23:58");
+});
 
 test("calendar dates start on Monday and cover leap months and year changes", () => {
   const leap = monthGrid(new Date(2024, 1, 21));
@@ -66,6 +76,21 @@ test("network alerts distinguish disconnected, local-only and airplane mode from
   }
 });
 
+test("local dismissal only covers the current set, never future notifications or their text", () => {
+  const { noticeKey, hideNotices } = module.exports;
+  const system = { id: 8, at: 133, title: "sensitive title" };
+  const alert = { id: "cpu", at: 138 };
+  const hidden = Object.freeze(["8-131"]);
+  const next = hideNotices(hidden, [system, alert, system]);
+  assert.deepEqual(next, ["8-131", "8-133", "cpu-138"]);
+  assert.ok(!next.includes(noticeKey({ ...system, at: 140 })));
+  assert.ok(!JSON.stringify(next).includes("sensitive"));
+  const many = Array.from({length: 80}, (_, id) => ({ id, at: 140 }));
+  const bounded = hideNotices(next, many);
+  assert.equal(bounded.length, 40);
+  assert.equal(bounded.at(-1), "79-140");
+});
+
 test("notification center renders localized, operable widgets before native data arrives", () => {
   const html = ru => renderToStaticMarkup(createElement(NotificationCenter, { ru, close() {} }));
   const russian = html(true);
@@ -75,4 +100,98 @@ test("notification center renders localized, operable widgets before native data
   assert.equal(russian.match(/aria-current="date"/g)?.length, 1);
   assert.match(html(false), /Windows notifications/);
   assert.match(html(false), /Next month/);
+  assert.match(html(false), /class="nc-card nc-clock"[^>]*aria-pressed="false"/);
+  assert.ok(russian.indexOf("nc-events") < russian.indexOf("nc-widgets"));
+  assert.ok(russian.indexOf("nc-widgets") < russian.indexOf("nc-footer"));
+  assert.match(russian, /Изменить виджеты/);
+  assert.equal((russian.match(/data-glass=""/g) ?? []).length, 6);
+});
+
+test("the compact notification stack keeps the newest two messages and expands on demand", () => {
+  const { EventList } = module.exports;
+  const now = new Date();
+  const notices = [2,0,1,3].map(id => ({
+    id, at: now.getTime() - id * 60000, title: "message " + id, app: "Inbox", body: "<private>",
+  }));
+  const props = { ru:false, now, notices, alerts:[] };
+  const html = renderToStaticMarkup(createElement(EventList, props));
+  assert.equal((html.match(/<article/g) ?? []).length, 2);
+  assert.match(html, /message 0.*message 1.*Show more/);
+  assert.doesNotMatch(html, /message 2|<private>/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.equal((html.match(/data-glass=""/g) ?? []).length, 4);
+  assert.deepEqual(notices.map(row => row.id), [2,0,1,3]);
+});
+
+test("editing from the footer reveals its detached controls and only stores widget choices", () => {
+  const saved = [], state = [];
+  let slot;
+  const hooks = {
+    useState(initial) {
+      const i = slot++;
+      if (!(i in state)) state[i] = typeof initial === "function" ? initial() : initial;
+      return [state[i], value => { state[i] = value; }];
+    },
+    useEffect() {},
+  };
+  const instance = { exports: {} };
+  const localStorage = { getItem: () => null, setItem: (_, text) => saved.push(JSON.parse(text)) };
+  load(id => id === "react" ? hooks : require(id), instance, instance.exports, {localStorage});
+  const render = () => {
+    slot = 0;
+    return instance.exports.NotificationCenter({ru:false, close() {}}).props.children;
+  };
+  const edit = () => render().find(node => node?.props?.className === "nc-footer").props.children[1].props;
+  const editor = () => render().find(node => node?.props?.className === "nc-editor");
+  assert.equal(edit()["aria-expanded"],false);
+  edit().onClick();
+  const group = editor();
+  const scrolled = [];
+  group.props.ref({ scrollIntoView: options => scrolled.push(options) });
+  assert.deepEqual(scrolled, [{ block:"nearest" }]);
+  assert.ok(group.props.children.every(child => child.props["data-glass"] === ""));
+  group.props.children[1].props.onClick();
+  assert.deepEqual(saved, [{ calendar:true, clock:false, system:true, utc:false }]);
+  edit().onClick();
+  assert.equal(editor(), undefined);
+});
+
+test("focus and visibility share one feed and stop both timers while the panel is hidden", async () => {
+  const calls = [], timers = new Map(), events = new Map();
+  const target = {
+    addEventListener(name, fn) { events.set(name, fn); },
+    removeEventListener(name) { events.delete(name); },
+  };
+  const document = { ...target, hasFocus: () => true, hidden: true };
+  const window = {
+    ...target,
+    setTimeout(fn, delay) { timers.set(delay, fn); return delay; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  let start;
+  const react = {
+    useState(initial) { return [typeof initial === "function" ? initial() : initial, () => {}]; },
+    useEffect(effect) { start = effect; },
+  };
+  const core = { async invoke(cmd) { calls.push(cmd); return cmd === "center_snapshot" ? quiet : []; } };
+  const instance = { exports: {} };
+  load(id => id === "react" ? react : id === "@tauri-apps/api/core" ? core : require(id),
+    instance, instance.exports, window, document);
+  instance.exports.NotificationCenter({ ru: false, close() {} });
+  const stop = start();
+  assert.deepEqual(calls, []);
+  document.hidden = false;
+  events.get("visibilitychange")();
+  events.get("focus")();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["center_snapshot", "center_notices"]);
+  assert.deepEqual([...timers.keys()].sort((a, b) => a - b), [3000, 15000]);
+  events.get("blur")();
+  assert.equal(timers.size, 0);
+  events.get("focus")();
+  stop();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 4);
+  assert.equal(events.size, 0);
+  assert.equal(timers.size, 0);
 });

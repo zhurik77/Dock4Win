@@ -1,11 +1,18 @@
 //! The dock's context menu, drawn like a macOS menu: frosted glass that
 //! follows the owner's complete theme, compact rows, and the selection in the
 //! system accent color. Mouse and full keyboard control (arrows, Home/End,
-//! Enter, Esc and the underlined letters of the native menu).
+//! Enter, Esc, type-ahead and the underlined letters of the native menu).
 //!
 //! With a screen reader or high contrast on, the native Windows menu is used
 //! instead: it is what assistive technology knows how to read and recolor.
 //! The menu exists only while open.
+
+mod body;
+mod interaction;
+mod symbols;
+use interaction::{Match, TypeAhead};
+pub use symbols::MenuIcon;
+pub(crate) use symbols::glyph;
 
 use std::{
     sync::{
@@ -42,8 +49,8 @@ use windows::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                MAPVK_VK_TO_CHAR, MapVirtualKeyW, ReleaseCapture, SetCapture, VK_DOWN, VK_END,
-                VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_UP,
+                ReleaseCapture, SetCapture, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_RETURN,
+                VK_SPACE, VK_UP,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CS_DROPSHADOW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -57,7 +64,7 @@ use windows::{
                 TPM_TOPALIGN, TPM_VCENTERALIGN, TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx,
                 TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WM_CAPTURECHANGED,
                 WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEMOVE,
-                WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE,
+                WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSCHAR,
                 WM_SYSKEYDOWN, WM_THEMECHANGED, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSW,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
@@ -81,7 +88,7 @@ pub enum MenuItem {
         checked: bool,
         enabled: bool,
         /// Shown before the label in the drawn menu, as jump list entries.
-        icon: Option<IconImage>,
+        icon: Option<MenuIcon>,
     },
     /// The title of a section, such as a jump list's "Recent". Not selectable.
     Header(String),
@@ -89,6 +96,16 @@ pub enum MenuItem {
 }
 
 impl MenuItem {
+    pub fn symbol(command: u32, label: impl Into<String>, symbol: char) -> Self {
+        Self::Action {
+            command,
+            label: label.into(),
+            checked: false,
+            enabled: true,
+            icon: Some(MenuIcon::Symbol(symbol)),
+        }
+    }
+
     pub fn action(command: u32, label: impl Into<String>) -> Self {
         Self::Action {
             command,
@@ -170,14 +187,17 @@ impl Placement {
         }
     }
 
-    /// Top-left corner of a `w` x `h` menu placed from `anchor`, before
-    /// keeping it on screen.
-    fn corner(self, anchor: POINT, w: i32, h: i32) -> (i32, i32) {
+    fn corner(self, anchor: POINT, w: i32, h: i32, area: RECT) -> (i32, i32) {
+        use interaction::side;
         match self {
-            Self::Above => (anchor.x - w / 2, anchor.y - h),
-            Self::Below => (anchor.x - w / 2, anchor.y),
-            Self::Right => (anchor.x, anchor.y - h / 2),
-            Self::Left => (anchor.x - w, anchor.y - h / 2),
+            Self::Above | Self::Below => (
+                (anchor.x - w / 2).clamp(area.left, area.right - w),
+                side(area.top..area.bottom, h, anchor.y, self == Self::Above),
+            ),
+            Self::Left | Self::Right => (
+                side(area.left..area.right, w, anchor.x, self == Self::Left),
+                (anchor.y - h / 2).clamp(area.top, area.bottom - h),
+            ),
         }
     }
 }
@@ -232,25 +252,17 @@ pub(crate) fn needs_native_menu() -> bool {
 
 /// Sizes in logical pixels, after the macOS menu.
 const PAD_Y: f32 = 6.0;
-const ROW: f32 = 28.0;
+const ROW: f32 = 29.0;
 const HEADER: f32 = 22.0;
 const HEADER_FONT: f32 = 11.5;
 const HEADER_OPACITY: f32 = 0.74;
 const SEPARATOR: f32 = 10.0;
 /// The selection is inset from the menu's sides and rounded.
-const INSET: f32 = 6.0;
-const SELECTION_RADIUS: f32 = 8.0;
-/// Text starts after room for a check mark.
-const TEXT_LEFT: f32 = 24.0;
-/// With icons: the icon where the check mark goes, then the text.
-const ICON: f32 = 16.0;
-const ICON_LEFT: f32 = 7.0;
-const ICON_TEXT_LEFT: f32 = 36.0;
+const INSET: f32 = 5.0;
+const SELECTION_RADIUS: f32 = 9.0;
 /// The gray white glyphs take on a light menu, near the text's.
 const DARK_GLYPH: u8 = 0x1F;
-const TEXT_RIGHT: f32 = 24.0;
 const FONT: f32 = 13.5;
-const MIN_WIDTH: f32 = 208.0;
 /// Space kept between the menu and the screen's edges.
 const MARGIN: f32 = 6.0;
 /// The release of the click that opened the menu must not pick an item.
@@ -279,6 +291,7 @@ struct Row {
     command: Option<u32>,
     enabled: bool,
     mnemonic: Option<char>,
+    search: String,
     top: f32,
     height: f32,
     /// The label in the theme's ink, and in white over the selection.
@@ -296,6 +309,8 @@ struct Popup {
     height: f32,
     scale: f32,
     hot: Option<usize>,
+    search: TypeAhead,
+    pointer: Option<LPARAM>,
     opened: Instant,
     armed: bool,
     previous: HWND,
@@ -331,49 +346,6 @@ impl Popup {
         let px = |logical: f32| (logical * scale).round();
         let ink = if dark { Ink::Light } else { Ink::Dark };
 
-        // Labels first: they decide the width.
-        struct Label {
-            normal: LabelBrush,
-            selected: LabelBrush,
-        }
-        let mut labels: Vec<Option<Label>> = Vec::with_capacity(items.len());
-        let mut headers: Vec<Option<LabelBrush>> = Vec::with_capacity(items.len());
-        let mut text_width: f32 = 0.0;
-        for item in items {
-            headers.push(match item {
-                MenuItem::Header(title) => {
-                    let brush = gfx.text_brush_sized(title, scale, HEADER_FONT, true, ink)?;
-                    text_width = text_width.max(brush.width);
-                    Some(brush)
-                }
-                _ => None,
-            });
-            labels.push(match item {
-                MenuItem::Separator | MenuItem::Header(_) => None,
-                MenuItem::Action { label, .. } => {
-                    let (text, _) = strip_mnemonic(label);
-                    let normal = gfx.text_brush_sized(&text, scale, FONT, false, ink)?;
-                    let selected = gfx.text_brush_sized(&text, scale, FONT, false, Ink::Light)?;
-                    text_width = text_width.max(normal.width);
-                    Some(Label { normal, selected })
-                }
-            });
-        }
-        // Room for icons only when some row has one.
-        let has_icons = items
-            .iter()
-            .any(|item| matches!(item, MenuItem::Action { icon: Some(_), .. }));
-        let text_left = px(if has_icons { ICON_TEXT_LEFT } else { TEXT_LEFT });
-        let width = (text_width + text_left + px(TEXT_RIGHT)).max(px(MIN_WIDTH));
-        let mut height = px(PAD_Y) * 2.0;
-        for item in items {
-            height += px(match item {
-                MenuItem::Separator => SEPARATOR,
-                MenuItem::Header(_) => HEADER,
-                MenuItem::Action { .. } => ROW,
-            });
-        }
-
         // Placed from the anchor, and inside its monitor.
         let mut monitor = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
@@ -386,16 +358,23 @@ impl Popup {
                 &mut monitor,
             );
         }
-        let screen: RECT = monitor.rcMonitor;
-        let (w, h) = (width as i32, height as i32);
         let margin = px(MARGIN) as i32;
-        // A system menu can scroll through large window/device lists. Never
-        // create a custom surface with commands beyond the monitor edge.
-        anyhow::ensure!(
-            popup_fits(screen, w, h, margin),
-            "menu exceeds monitor bounds"
+        // Work coordinates exclude the taskbar and other registered appbars.
+        let area = RECT {
+            left: monitor.rcWork.left.max(monitor.rcMonitor.left + margin),
+            top: monitor.rcWork.top.max(monitor.rcMonitor.top + margin),
+            right: monitor.rcWork.right.min(monitor.rcMonitor.right - margin),
+            bottom: monitor.rcWork.bottom.min(monitor.rcMonitor.bottom - margin),
+        };
+        let room = Vector2::new(
+            (area.right - area.left) as f32,
+            (area.bottom - area.top) as f32,
         );
-
+        let body = body::Body::measure(gfx, items, scale, ink, room)?;
+        let (width, height) = (body.width, body.height);
+        let (w, h) = (width as i32, height as i32);
+        anyhow::ensure!(popup_fits(area, w, h, 0), "menu exceeds work area");
+        let (left, top) = placement.corner(anchor, w, h, area);
         let size = Vector2::new(width, height);
         let pad = if origin.is_some() {
             px(SPRING_PAD)
@@ -424,170 +403,7 @@ impl Popup {
             layers.InsertAtBottom(&under)?;
         }
 
-        let selection = c.CreateShapeVisual()?;
-        let selection_shape = c.CreateRoundedRectangleGeometry()?;
-        selection_shape.SetSize(Vector2::new(width - px(INSET) * 2.0, px(ROW)))?;
-        selection_shape
-            .SetCornerRadius(Vector2::new(px(SELECTION_RADIUS), px(SELECTION_RADIUS)))?;
-        let fill = c.CreateSpriteShapeWithGeometry(&selection_shape)?;
-        fill.SetFillBrush(&c.CreateColorBrushWithColor(accent())?)?;
-        selection.Shapes()?.Append(&fill)?;
-        selection.SetSize(Vector2::new(width, px(ROW)))?;
-        selection.SetOffset(Vector3::new(px(INSET), 0.0, 0.0))?;
-        selection.SetIsVisible(false)?;
-        layers.InsertAtTop(&selection)?;
-
-        let line = if dark {
-            rgba(255, 255, 255, 32)
-        } else {
-            rgba(0, 0, 0, 28)
-        };
-        let mut rows = Vec::with_capacity(items.len());
-        let mut top = px(PAD_Y);
-        for ((item, label), header) in items.iter().zip(labels).zip(headers) {
-            match (item, label) {
-                (
-                    MenuItem::Action {
-                        command,
-                        label,
-                        checked,
-                        enabled,
-                        icon,
-                    },
-                    Some(brushes),
-                ) => {
-                    let row_height = px(ROW);
-                    let place = |brush: &LabelBrush| -> Result<Visual> {
-                        let group = c.CreateContainerVisual()?;
-                        let text_top = top + ((row_height - brush.height) / 2.0).round();
-                        add_sprite(
-                            &group.Children()?,
-                            brush.brush.cast()?,
-                            text_left,
-                            text_top,
-                            brush.width,
-                            brush.height,
-                        )?;
-                        group.SetOpacity(if *enabled { 1.0 } else { 0.35 })?;
-                        layers.InsertAtTop(&group)?;
-                        Ok(group.cast()?)
-                    };
-                    let normal = place(&brushes.normal)?;
-                    let selected = place(&brushes.selected)?;
-                    selected.SetIsVisible(false)?;
-                    if let Some(icon) = icon {
-                        let side = px(ICON);
-                        // A white glyph made for a dark taskbar (Edge's tasks)
-                        // takes the text's ink on a light menu; over the
-                        // selection it stays white, as the text does.
-                        let normal_icon =
-                            (!dark && is_white_glyph(icon)).then(|| tinted(icon, DARK_GLYPH));
-                        let pairs = [
-                            (&normal, normal_icon.as_ref().unwrap_or(icon)),
-                            (&selected, icon),
-                        ];
-                        for (visual, image) in pairs {
-                            // A bad icon costs only the icon, not the menu.
-                            let Ok(brush) = gfx.icon_brush(image, side as u32) else {
-                                continue;
-                            };
-                            let group: ContainerVisual = visual.cast()?;
-                            add_sprite(
-                                &group.Children()?,
-                                brush.cast()?,
-                                px(INSET) + px(ICON_LEFT),
-                                top + ((row_height - side) / 2.0).round(),
-                                side,
-                                side,
-                            )?;
-                        }
-                    }
-                    if *checked {
-                        for (visual, mark_ink) in [(&normal, ink), (&selected, Ink::Light)] {
-                            let mark =
-                                gfx.glyph_brush(&[(CHECK_MARK, 1.0)], scale * 0.75, mark_ink)?;
-                            let group: ContainerVisual = visual.cast()?;
-                            add_sprite(
-                                &group.Children()?,
-                                mark.brush.cast()?,
-                                px(INSET) + px(3.0),
-                                top + ((row_height - mark.height) / 2.0).round(),
-                                mark.width,
-                                mark.height,
-                            )?;
-                        }
-                    }
-                    rows.push(Row {
-                        command: Some(*command),
-                        enabled: *enabled,
-                        mnemonic: strip_mnemonic(label).1,
-                        top,
-                        height: row_height,
-                        normal: Some(normal),
-                        selected: Some(selected),
-                    });
-                    top += row_height;
-                }
-                (MenuItem::Header(_), _) => {
-                    let row_height = px(HEADER);
-                    if let Some(brush) = header {
-                        let group = c.CreateContainerVisual()?;
-                        // Sits low in its row, near the items it names.
-                        add_sprite(
-                            &group.Children()?,
-                            brush.brush.cast()?,
-                            px(INSET) + px(7.0),
-                            top + (row_height - brush.height - px(2.0)).round(),
-                            brush.width,
-                            brush.height,
-                        )?;
-                        group.SetOpacity(HEADER_OPACITY)?;
-                        layers.InsertAtTop(&group)?;
-                    }
-                    rows.push(Row {
-                        command: None,
-                        enabled: false,
-                        mnemonic: None,
-                        top,
-                        height: row_height,
-                        normal: None,
-                        selected: None,
-                    });
-                    top += row_height;
-                }
-                _ => {
-                    let row_height = px(SEPARATOR);
-                    add_sprite(
-                        &layers,
-                        c.CreateColorBrushWithColor(line)?.cast()?,
-                        px(INSET) + px(5.0),
-                        top + (row_height / 2.0).floor(),
-                        width - (px(INSET) + px(5.0)) * 2.0,
-                        scale.max(1.0).floor(),
-                    )?;
-                    rows.push(Row {
-                        command: None,
-                        enabled: false,
-                        mnemonic: None,
-                        top,
-                        height: row_height,
-                        normal: None,
-                        selected: None,
-                    });
-                    top += row_height;
-                }
-            }
-        }
-
-        let (left, top) = placement.corner(anchor, w, h);
-        let left = left.clamp(
-            screen.left + margin,
-            (screen.right - margin - w).max(screen.left + margin),
-        );
-        let top = top.clamp(
-            screen.top + margin,
-            (screen.bottom - margin - h).max(screen.top + margin),
-        );
+        let (selection, rows) = body.draw(gfx, items, &layers)?;
 
         // The menu keeps its place; the window grows around it by `pad`.
         let root = c.CreateContainerVisual()?;
@@ -646,6 +462,8 @@ impl Popup {
             height,
             scale,
             hot: None,
+            search: TypeAhead::default(),
+            pointer: None,
             opened: Instant::now(),
             armed: false,
             previous,
@@ -745,9 +563,12 @@ impl Popup {
                 Handled::Yes
             }
             WM_MOUSEMOVE if own => {
-                let hot = self.row_at(x, y);
-                if hot.is_some() || !self.inside(x, y) {
-                    self.set_hot(hot);
+                // Windows may replay the same pointer position after a key press.
+                // A real move onto a divider must clear the previously armed row.
+                if self.pointer != Some(msg.lParam) {
+                    self.pointer = Some(msg.lParam);
+                    self.search = TypeAhead::default();
+                    self.set_hot(self.row_at(x, y));
                 }
                 if self.opened.elapsed() > ARM_DELAY {
                     self.armed = true;
@@ -770,9 +591,20 @@ impl Popup {
                     None => Handled::Yes,
                 }
             }
-            WM_KEYDOWN | WM_SYSKEYDOWN if own => self.key(msg.wParam.0 as u16),
-            // Letters are handled from WM_KEYDOWN; drop the characters.
-            WM_CHAR if own => Handled::Yes,
+            WM_KEYDOWN | WM_SYSKEYDOWN if own => {
+                let action = self.key(msg.wParam.0 as u16);
+                if matches!(action, Handled::No) {
+                    // SAFETY: Translate only this popup's retrieved keystrokes.
+                    // Windows applies the active keyboard layout and modifiers.
+                    unsafe {
+                        let _ = TranslateMessage(msg);
+                    }
+                    return Handled::Yes;
+                }
+                self.search = TypeAhead::default();
+                action
+            }
+            WM_CHAR | WM_SYSCHAR if own => self.typed(msg.wParam.0 as u32),
             _ => Handled::No,
         }
     }
@@ -793,46 +625,31 @@ impl Popup {
                 Handled::Yes
             }
             k if k == VK_HOME.0 => {
-                self.hot = None;
-                self.step(1);
+                self.set_hot(self.rows.iter().position(|row| row.enabled));
                 Handled::Yes
             }
             k if k == VK_END.0 => {
-                self.hot = None;
-                self.step(-1);
+                self.set_hot(self.rows.iter().rposition(|row| row.enabled));
                 Handled::Yes
             }
-            _ => {
-                // SAFETY: Pure key translation.
-                let typed = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_CHAR) };
-                let Some(typed) =
-                    char::from_u32(typed & 0xFFFF).map(|c| c.to_lowercase().next().unwrap_or(c))
-                else {
-                    return Handled::Yes;
-                };
-                // As the native menu: a letter picks the item it underlines.
-                let matches: Vec<usize> = self
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| row.enabled && row.mnemonic == Some(typed))
-                    .map(|(index, _)| index)
-                    .collect();
-                match matches.as_slice() {
-                    [only] => Handled::Close(self.rows[*only].command),
-                    [] => Handled::Yes,
-                    many => {
-                        let next = many
-                            .iter()
-                            .copied()
-                            .find(|&index| self.hot.is_none_or(|hot| index > hot))
-                            .unwrap_or(many[0]);
-                        self.set_hot(Some(next));
-                        Handled::Yes
-                    }
-                }
-            }
+            _ => Handled::No,
         }
+    }
+
+    fn typed(&mut self, code: u32) -> Handled {
+        let Some(ch) = char::from_u32(code) else {
+            return Handled::Yes;
+        };
+        match self
+            .search
+            .find(ch, self.hot, Instant::now(), &self.rows, |row| {
+                row.enabled.then_some((row.search.as_str(), row.mnemonic))
+            }) {
+            Match::None => (),
+            Match::Focus(index) => self.set_hot(Some(index)),
+            Match::Activate(index) => return Handled::Close(self.rows[index].command),
+        }
+        Handled::Yes
     }
 
     /// Moves the selection to the next enabled item, wrapping around.
@@ -881,7 +698,9 @@ impl Popup {
             Some(row) => {
                 show(row, true);
                 let inset = (INSET * self.scale).round();
-                let _ = self.selection.SetOffset(Vector3::new(inset, row.top, 0.0));
+                let _ = self
+                    .selection
+                    .SetOffset(Vector3::new(inset, row.top + 1., 0.0));
                 let _ = self.selection.SetIsVisible(true);
             }
             None => {
@@ -1064,20 +883,24 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
 /// `true` for an icon drawn in white only: every visible pixel near white.
 /// Pixels are premultiplied, so white is each channel close to its alpha.
 fn is_white_glyph(icon: &IconImage) -> bool {
-    let visible: Vec<&[u8; 4]> = icon
+    let mut visible = false;
+    for pixel in icon
         .bgra
         .as_chunks::<4>()
         .0
         .iter()
         .filter(|pixel| pixel[3] > 32)
-        .collect();
-    !visible.is_empty()
-        && visible.iter().all(|pixel| {
-            let alpha = u16::from(pixel[3]);
-            pixel[..3]
-                .iter()
-                .all(|&channel| u16::from(channel) * 255 >= alpha * 215)
-        })
+    {
+        visible = true;
+        let alpha = u16::from(pixel[3]);
+        if pixel[..3]
+            .iter()
+            .any(|&channel| u16::from(channel) * 255 < alpha * 215)
+        {
+            return false;
+        }
+    }
+    visible
 }
 
 /// `icon` in one gray `value`, keeping its shape (alpha).
@@ -1273,237 +1096,4 @@ pub fn apply_theme(dark: bool) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn oversized_menus_delegate_to_windows_instead_of_hiding_actions() {
-        let screen = RECT {
-            left: -1920,
-            top: -50,
-            right: 0,
-            bottom: 1030,
-        };
-        assert!(popup_fits(screen, 1900, 1060, 10));
-        assert!(!popup_fits(screen, 300, 1061, 10));
-        assert!(!popup_fits(screen, 1901, 100, 10));
-    }
-
-    #[test]
-    fn white_selection_text_stays_legible_over_every_accent() {
-        for accent in [
-            [255, 255, 255],
-            [255, 238, 0],
-            [20, 200, 190],
-            [10, 132, 255],
-            [25, 30, 48],
-        ] {
-            let fill = selection_color(accent);
-            assert!(1.05 / (luminance([fill.R, fill.G, fill.B]) + 0.05) >= 4.5);
-        }
-    }
-
-    #[test]
-    #[ignore = "Private compositor surfaces only; no visible menu, focus or settings changes"]
-    fn native_context_menu_materials_keep_one_backdrop_and_honor_solid_fallbacks() -> Result<()> {
-        use crate::appearance::Material;
-        use windows::{
-            UI::Composition::{
-                CompositionBackdropBrush, CompositionColorBrush, CompositionLinearGradientBrush,
-                SpriteVisual,
-            },
-            Win32::System::WinRT::{
-                CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-                DispatcherQueueOptions,
-            },
-        };
-        fn inspect(root: &ContainerVisual) -> Result<(usize, usize, Vec<Color>)> {
-            let (mut backdrop, mut gradients, mut colors) = (0, 0, Vec::new());
-            if let Ok(sprite) = root.cast::<SpriteVisual>()
-                && let Ok(brush) = sprite.Brush()
-            {
-                backdrop += usize::from(brush.cast::<CompositionBackdropBrush>().is_ok());
-                gradients += usize::from(brush.cast::<CompositionLinearGradientBrush>().is_ok());
-                if let Ok(color) = brush.cast::<CompositionColorBrush>() {
-                    colors.push(color.Color()?);
-                }
-            }
-            for child in root.Children()? {
-                if let Ok(container) = child.cast::<ContainerVisual>() {
-                    let (b, g, c) = inspect(&container)?;
-                    backdrop += b;
-                    gradients += g;
-                    colors.extend(c);
-                }
-            }
-            Ok((backdrop, gradients, colors))
-        }
-        let _queue = unsafe {
-            CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_STA,
-            })?
-        };
-        let gfx = Gfx::new()?;
-        for material in Material::ALL {
-            for light in [false, true] {
-                for glass in crate::appearance::Glass::ALL {
-                    for scale in [1.0, 1.5, 2.0] {
-                        let root = gfx.compositor.CreateContainerVisual()?;
-                        let look = Look {
-                            material,
-                            light,
-                            glass,
-                        };
-                        draw_popup_background(
-                            &gfx,
-                            &root.Children()?,
-                            look,
-                            280.0 * scale,
-                            300.0 * scale,
-                            scale,
-                        )?;
-                        assert_eq!(root.Children()?.Count()?, 1);
-                        let (backdrops, gradients, colors) = inspect(&root)?;
-                        assert_eq!(backdrops, usize::from(glass.has_backdrop()));
-                        // Text menus have one tinted surface, without the Dock's lens.
-                        assert_eq!(gradients, 0);
-                        assert_eq!(colors.len(), 1);
-                        assert_eq!(colors[0].A == 255, !glass.is_translucent());
-                        assert!(colors[0].A >= 210);
-                        assert_eq!(colors[0].R > 128, light);
-                        let expected = Theme::for_context_menu(look)
-                            .fills(&gfx)?
-                            .into_iter()
-                            .find_map(|brush| brush.cast::<CompositionColorBrush>().ok())
-                            .ok_or_else(|| anyhow::anyhow!("missing shared panel tint"))?
-                            .Color()?;
-                        assert_eq!(colors[0], expected);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn icon(pixels: &[[u8; 4]]) -> IconImage {
-        IconImage {
-            width: pixels.len() as u32,
-            height: 1,
-            bgra: pixels.concat(),
-        }
-    }
-
-    #[test]
-    fn only_white_glyphs_are_tinted_and_keep_their_shape() {
-        // Premultiplied: half-transparent white is 128 in every channel.
-        let glyph = icon(&[[255, 255, 255, 255], [128, 128, 128, 128], [0, 0, 0, 0]]);
-        assert!(is_white_glyph(&glyph));
-        assert!(!is_white_glyph(&icon(&[
-            [255, 255, 255, 255],
-            [200, 40, 0, 255]
-        ])));
-        assert!(!is_white_glyph(&icon(&[[0, 0, 0, 0]])));
-        let dark = tinted(&glyph, 0x1F);
-        assert_eq!(dark.bgra[..4], [0x1F, 0x1F, 0x1F, 255]);
-        assert_eq!(dark.bgra[7], 128);
-        assert_eq!(dark.bgra[8..], [0, 0, 0, 0]);
-    }
-
-    #[test]
-    #[ignore = "Requires an interactive Windows desktop; briefly opens a menu"]
-    fn keyboard_menu_opens_below_its_anchor_and_returns_the_selected_layout() -> Result<()> {
-        use windows::Win32::{
-            System::WinRT::{
-                CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-                DispatcherQueueOptions,
-            },
-            UI::WindowsAndMessaging::GetWindowRect,
-        };
-        let _queue = unsafe {
-            CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_STA,
-            })?
-        };
-        let gfx = Gfx::new()?;
-        let owner = unsafe {
-            CreateWindowExW(
-                Default::default(),
-                w!("STATIC"),
-                w!("Muelle menu test"),
-                WS_POPUP,
-                0,
-                0,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )?
-        };
-        let result = (|| -> Result<()> {
-            let anchor = POINT { x: 600, y: 60 };
-            let previous = unsafe { GetForegroundWindow() };
-            let popup = Popup::open(
-                &gfx,
-                owner,
-                &[
-                    MenuItem::action(1, "Español"),
-                    MenuItem::action(2, "English"),
-                ],
-                anchor,
-                Look {
-                    material: crate::appearance::Material::Standard,
-                    light: false,
-                    glass: crate::appearance::Glass::Blurred,
-                },
-                Placement::Below,
-                None,
-            )?;
-            let mut bounds = RECT::default();
-            unsafe {
-                GetWindowRect(popup.hwnd, &mut bounds)?;
-                // Exercise the popup's real modal path without injecting any
-                // keyboard input into the user's application.
-                PostMessageW(
-                    Some(popup.hwnd),
-                    WM_KEYDOWN,
-                    WPARAM(VK_DOWN.0 as usize),
-                    LPARAM(0),
-                )?;
-                PostMessageW(
-                    Some(popup.hwnd),
-                    WM_KEYDOWN,
-                    WPARAM(VK_RETURN.0 as usize),
-                    LPARAM(0),
-                )?;
-            }
-            let chosen = popup.run();
-            assert_eq!(bounds.top, anchor.y);
-            assert_eq!(chosen, Some(1));
-            assert_eq!(unsafe { GetForegroundWindow() }, previous);
-            Ok(())
-        })();
-        unsafe {
-            let _ = DestroyWindow(owner);
-        }
-        result
-    }
-
-    #[test]
-    fn strip_mnemonic_should_drop_the_marker_and_keep_its_letter() {
-        assert_eq!(
-            strip_mnemonic("Mostrar &escritorio"),
-            ("Mostrar escritorio".to_owned(), Some('e'))
-        );
-        assert_eq!(
-            strip_mnemonic("Show &Desktop"),
-            ("Show Desktop".to_owned(), Some('d'))
-        );
-        assert_eq!(strip_mnemonic("A && B"), ("A & B".to_owned(), None));
-    }
-}
+mod tests;

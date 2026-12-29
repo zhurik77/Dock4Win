@@ -150,7 +150,11 @@ impl Options {
 /// Walks the roots breadth first, so that if the limit is reached it is the
 /// most deeply buried files that are left out.
 pub fn files(options: &Options) -> Vec<Entry> {
-    walk(options, MAX_FILES)
+    // Drop spare capacity once, on the indexer thread. A 200k-entry walk can
+    // otherwise keep the unused tail of a 262144-entry vector indefinitely.
+    let mut files = walk(options, MAX_FILES);
+    files.shrink_to_fit();
+    files
 }
 
 fn walk(options: &Options, limit: usize) -> Vec<Entry> {

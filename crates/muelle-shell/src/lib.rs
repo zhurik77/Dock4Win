@@ -5,6 +5,7 @@ pub mod audio_devices;
 pub mod audio_meter;
 pub mod autostart;
 pub mod browser_profiles;
+pub mod codex_status;
 mod command_line;
 mod control_panel;
 pub mod dock_link;

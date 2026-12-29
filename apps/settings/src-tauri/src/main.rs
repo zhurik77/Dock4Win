@@ -2,21 +2,29 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_status;
+mod bluetooth;
+mod brightness;
 mod center;
 mod diagnostics;
+mod memory;
 mod mission;
 mod navigation;
 mod nook;
 mod notices;
 mod plugins;
+mod radios;
 mod releases;
 mod search;
 mod spaces;
 mod spectrum;
+mod surfaces;
 mod wallpapers;
 mod weather;
 mod weather_cities;
 mod weather_locality;
+mod wifi;
+mod winrust;
 
 use std::{env, io, path::PathBuf, process::Command};
 
@@ -394,6 +402,7 @@ fn main() {
             }
         }))
         .manage(center::Panel::default())
+        .manage(radios::Runtime::default())
         .manage(spectrum::Spectrum::default())
         .manage(navigation::Navigation::new(
             env::args().any(|arg| arg == navigation::WEATHER_ARG),
@@ -435,6 +444,17 @@ fn main() {
             center::open_center,
             center::center_page,
             center::center_snapshot,
+            ai_status::ai_status,
+            ai_status::set_local_codex,
+            memory::memory_snapshot,
+            radios::radio_state,
+            wifi::wifi_networks,
+            wifi::wifi_join,
+            bluetooth::bluetooth_devices,
+            bluetooth::bluetooth_action,
+            brightness::center_brightness,
+            surfaces::center_surfaces,
+            winrust::memory_tool,
             center::center_action,
             nook::nook_media,
             spectrum::spectrum_frame,

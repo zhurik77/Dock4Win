@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Muelle menu bar plugin v1",
+  "title": "Dock4Win menu bar plugin v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "label"],

@@ -582,7 +582,7 @@ impl Default for Config {
             menu_bar: true,
             menu_bar_auto_hide: false,
             menu_bar_smart_hide: false,
-            ai_usage: true,
+            ai_usage: false,
             menu_bar_music: true,
             menu_bar_music_visualizer: true,
             audio_spectrum: false,
