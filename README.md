@@ -165,6 +165,8 @@ Reorder or hide the Today, Media, Files, Timer, Note and AI modules in **Customi
 
 Since 0.3.1, the Control Center and Notification Center draw their tiles and text together on a transparent window. Scrolling or expanding a notification keeps it aligned with its background. Click a gap between tiles or press **Esc** to dismiss the panel. You can start a touch scroll in a gap.
 
+In 0.3.2 the panels fill the monitor’s available height, with the navigation strip at the bottom. Taller displays show more notifications and labelled controls. On short displays, scroll the content above the strip.
+
 Use the bottom strip for notifications, windows, spaces and plugins. Media transport follows the active Windows media session. The brightness slider appears only when a single monitor reports a usable DDC/CI range. Otherwise **Display** opens Windows display settings.
 
 - **Network** opens nearby Wi-Fi networks. Select a saved network to reconnect through its Windows profile. New networks, credentials and ambiguous names go through Windows. If the list is unavailable, check Windows location permissions or use **Open in Windows**.

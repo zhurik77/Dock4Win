@@ -213,9 +213,22 @@ export function hideNotices(hidden: readonly string[], rows: readonly EventIdent
   return [...new Set([...hidden, ...rows.map(noticeKey)])].slice(-40);
 }
 
+// Reserve the compact layout for widgets and allow for multi-line notices.
+export function previewCount(height?: number) {
+  if (!height || !Number.isFinite(height)) return 2;
+  return 2 + Math.floor(Math.max(0, height - 670) / 128);
+}
+
 export function EventList({ ru, alerts, notices, now }: WidgetProps & { alerts: Alert[]; notices?: Notice[] | null }) {
   const [hidden, setHidden] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState(() => previewCount(typeof window === "undefined" ? undefined : window.innerHeight));
+  useEffect(() => {
+    const resize = () => setPreview(previewCount(window.innerHeight));
+    window.addEventListener("resize", resize);
+    resize();
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   const names = ru ? {
     battery: "Низкий заряд", ram: "Память занята", cpu: "Высокая нагрузка на ЦП", plugins: "Активных плагинов",
     offline: "Нет подключения к сети", airplane: "Включён режим полёта", local: "Wi-Fi без доступа в интернет",
@@ -232,7 +245,6 @@ export function EventList({ ru, alerts, notices, now }: WidgetProps & { alerts: 
     .filter(row => !hidden.includes(noticeKey(row)))
     .sort((a, b) => b.at - a.at);
   const dismissed = all.length - rows.length;
-  const preview = 2;
   const card = (row: typeof rows[number]) => {
       const key = noticeKey(row);
       const source = row.app.trim() || "Windows";

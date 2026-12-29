@@ -3,6 +3,8 @@
 The production React bundle is real. Only Tauri and incoming notices are
 simulated. The host window and Windows compositor require separate native QA.
 """
+from contextlib import contextmanager
+
 from playwright.sync_api import expect, sync_playwright
 
 from settings_matrix import fixture
@@ -80,8 +82,9 @@ def scroll(page, position):
     layout(page)
 
 
-def check(browser, scale, theme):
-    with browser.new_context(viewport={"width": 420, "height": 630}, device_scale_factor=scale,
+@contextmanager
+def panel_page(browser, height, scale, theme):
+    with browser.new_context(viewport={"width": 420, "height": height}, device_scale_factor=scale,
                              color_scheme=theme, locale="ru-RU") as context:
         context.route("**/*", fixture)
         page = context.new_page()
@@ -92,6 +95,14 @@ def check(browser, scale, theme):
         page.goto("https://fixture.invalid/")
         expect(page.locator(".cc-audio input")).to_be_visible()
         assert page.evaluate("devicePixelRatio") == scale
+        yield page
+        assert not errors, errors
+        count = page.evaluate("commands.filter(c => c === 'center_surfaces').length")
+        assert count == 0, f"{scale=} sent {count} native masks during reflow or scroll"
+
+
+def check(browser, scale, theme):
+    with panel_page(browser, 630, scale, theme) as page:
         layout(page)
         page.locator('[data-panel="notifications"]').click()
         expect(page.locator(".nc-empty")).to_be_visible()
@@ -123,9 +134,6 @@ def check(browser, scale, theme):
         page.locator('[data-panel="control"]').click()
         expect(page.locator(".cc-audio input")).to_be_visible()
         layout(page)
-        assert not errors, errors
-        count = page.evaluate("commands.filter(c => c === 'center_surfaces').length")
-        assert count == 0, f"{scale=} sent {count} native masks during reflow or scroll"
         gap = page.evaluate("""() => {
           const a = document.querySelector('[data-action=network]').getBoundingClientRect();
           const b = document.querySelector('.cc-player').getBoundingClientRect();
@@ -134,8 +142,48 @@ def check(browser, scale, theme):
         assert not page.evaluate("commands.includes('plugin:window|close')")
         page.mouse.click(*gap)
         page.wait_for_function("commands.includes('plugin:window|close')")
-        assert not errors, errors
-        print(f"PASS {scale:.0%} {theme}")
+    print(f"PASS {scale:.0%} {theme}")
+
+
+def height_check(browser, height):
+    with panel_page(browser, height, 1.25, "dark") as page:
+        for index, panel in enumerate(("control", "notifications", "control")):
+            if index:
+                page.locator(f'[data-panel="{panel}"]').click()
+            if panel == "notifications":
+                page.evaluate("window.deliver()")
+                expect(page.locator(".nc-notice").first).to_be_visible()
+            else:
+                expect(page.locator(".cc-audio input")).to_be_visible()
+            layout(page)
+            top, bottom, gap = page.evaluate("""() => {
+              const rect = selector => document.querySelector(selector).getBoundingClientRect();
+              const bar = rect('.cc-panel > nav');
+              return [rect('[data-action=network],.nc-notice').top, innerHeight-bar.bottom,
+                      bar.top-rect('.cc-readings,.nc-footer').bottom];
+            }""")
+            assert -1 <= top <= 20, (panel, height, "top inset", top)
+            assert -1 <= bottom <= 10, (panel, height, "bottom inset", bottom)
+            assert page.locator(".cc-panel").evaluate("el => el.offsetWidth") == (
+                358 if panel == "control" else 384
+            )
+            if height >= 900:
+                assert 0 <= gap <= 40, (panel, height, "toolbar gap", gap)
+                if panel == "notifications":
+                    assert page.locator(".nc-notice").count() > 2
+                else:
+                    same_row = page.evaluate("""() => {
+                      const y = id => document.querySelector('[data-action='+id+']').getBoundingClientRect().top;
+                      return Math.abs(y('bluetooth') - y('quick')) < 1;
+                    }""")
+                    assert same_row == (height < 1120)
+            elif panel == "notifications":
+                page.locator(".nc-batch button[aria-expanded]").click()
+                expect(page.locator(".nc-notice")).to_have_count(10)
+                scroll(page, "end")
+                expect(page.locator(".nc-footer")).to_be_in_viewport(ratio=0.99)
+                scroll(page, 0)
+    print(f"PASS 420x{height} at 125%")
 
 
 if __name__ == "__main__":
@@ -143,4 +191,6 @@ if __name__ == "__main__":
         chromium = pw.chromium.launch(headless=True)
         for factor, scheme in [(1.25, "dark"), (1, "light"), (1.5, "dark")]:
             check(chromium, factor, scheme)
+        for height in (1340, 900, 480):
+            height_check(chromium, height)
         chromium.close()

@@ -107,6 +107,14 @@ test("notification center renders localized, operable widgets before native data
   assert.equal((russian.match(/data-glass=""/g) ?? []).length, 6);
 });
 
+test("notification preview uses extra vertical room without changing short panels", () => {
+  const { previewCount } = module.exports;
+  for (const height of [0, 480, 630, undefined, NaN]) assert.equal(previewCount(height), 2);
+  assert.ok(previewCount(900) > 2);
+  assert.ok(previewCount(1340) > previewCount(900));
+  assert.ok(previewCount(1340) < 10);
+});
+
 test("the compact notification stack keeps the newest two messages and expands on demand", () => {
   const { EventList } = module.exports;
   const now = new Date();

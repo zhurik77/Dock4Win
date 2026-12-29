@@ -83,6 +83,32 @@ fn page_requests_are_allowlisted() {
 }
 
 #[test]
+fn sidebar_tracks_the_work_area_below_the_bar_at_every_scale() {
+    for (scale, gap) in [(1.0, 8), (1.25, 10), (1.5, 12), (2.0, 16)] {
+        let m = system::Monitor {
+            screen: windows::Win32::Foundation::RECT {
+                left: -1536,
+                top: -2160,
+                right: 0,
+                bottom: 0,
+            },
+            work_left: -1536,
+            work_top: -2040,
+            work_right: -40,
+            work_bottom: -80,
+            scale,
+        };
+        let (x, y, w, h) = bounds(&m);
+        assert_eq!(y, m.work_top + gap);
+        assert_eq!(y + h, m.work_bottom - gap);
+        assert_eq!(x + w, m.work_right - gap);
+        assert_eq!(w, (420.0 * scale).round() as i32);
+        let (_, _, _, nook_h) = nook_bounds(&m, muelle_config::IslandPosition::Center, None);
+        assert_eq!(nook_h, (334.0 * scale).round() as i32);
+    }
+}
+
+#[test]
 fn placement_fits_small_and_negative_coordinate_displays() {
     let m = system::Monitor {
         screen: Default::default(),

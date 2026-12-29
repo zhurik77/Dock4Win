@@ -1,8 +1,7 @@
 /* Composite each tile with its contents. Keep the host and all gaps clear. */
 .cc-panel:is([data-page="control"],[data-page="notifications"]) {
   display:grid;
-  grid-template: minmax(0,auto) 40px / 1fr 76px;
-  align-content:start;
+  grid-template: minmax(0,1fr) 40px / 1fr 76px;
   width: min(100%, 358px);
   margin-left:auto;
   padding:0;
@@ -74,8 +73,16 @@
 .cc-panel:is([data-page="control"],[data-page="notifications"]) > header button:hover {
   background:var(--track);
 }
-.cc-control {padding:0; gap:11px; --unit:min(78px, calc((100vw - 33px) / 4))}
-.cc-control:has(.mem-detail) .cc-tiles {display:none}
+.cc-control {
+  --gutter:clamp(11px,1.4vh,24px);
+  padding:0; min-height:100%; gap:var(--gutter);
+  justify-content:space-between;
+  --unit:min(78px, calc((100vw - 33px) / 4));
+}
+.cc-control > * {flex-shrink:0}
+@media (max-height:779px) {
+  .cc-control:has(.mem-detail) .cc-tiles {display:none}
+}
 .cc-tiles { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:repeat(3,var(--unit)); gap:11px }
 .cc-tiles .cc-connectivity {display:contents}
 .cc-tiles .cc-connectivity button + button::before {content:none}
@@ -147,6 +154,51 @@
   .cc-player .nm-cover {width:38px}
   .cc-player .nm-media {padding:11px 12px 7px}
   .cc-control .cc-network span {flex-direction:column; align-items:start}
+}
+/* Keep the compact grid on short displays. Tall sidebars have room for
+   labelled controls and a full row for playback, in keyboard order. */
+@media (min-height:780px) {
+  .cc-control .cc-tiles {
+    flex:1 0 0;
+    min-height:calc(364px + 4 * var(--gutter));
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(60px,1fr)) minmax(124px,1.9fr) repeat(2,minmax(60px,1fr));
+    gap:inherit;
+  }
+  .cc-control .cc-player {grid-area:3/1/4/-1}
+  /* The labelled Display tile already opens Settings. Keep the hardware slider. */
+  .cc-control .cc-display {display:none}
+  .cc-control .cc-tiles [data-action] {
+    justify-content:flex-start; gap:9px; padding:8px 13px;
+    border-radius:clamp(28px,4vh,40px);
+  }
+  .cc-control .cc-tiles [data-action] > span {display:block}
+  .cc-player .nm-media {
+    flex-direction:row; align-items:center; padding:16px 20px; gap:17px;
+  }
+  .cc-player .nm-silent {align-content:center; flex:1; gap:4px}
+  .cc-player .nm-cover {width:min(30%,11vh); border-radius:18px}
+  .cc-player .nm-track {flex:1}
+  .cc-player .nm-track > b,.cc-player .nm-silent b {font-size:16px}
+  .cc-player .nm-track > span,.cc-player .nm-silent span {font-size:13px}
+  .cc-control .cc-readings {gap:clamp(10px,1.25vh,21px); padding:clamp(16px,1.6vh,28px) 20px}
+  .cc-control .cc-audio {min-height:clamp(72px,7.5vh,120px)}
+  .cc-control .cc-audio {display:flex; flex-direction:column; justify-content:center; gap:6px}
+}
+@media (min-height:1120px) {
+  .cc-control .cc-tiles {
+    min-height:calc(580px + 6 * var(--gutter));
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:repeat(3,minmax(72px,1fr)) minmax(148px,2fr) repeat(3,minmax(72px,1fr));
+  }
+  .cc-control .cc-player {grid-area:4/1/5/-1}
+  .cc-control .cc-tiles [data-action] {grid-column:1; padding-inline:20px; gap:14px; font-size:16px}
+  .cc-control .cc-tiles [data-action] > svg {display:block}
+  .cc-control .cc-tiles [data-action] i {background:var(--track)}
+  .cc-control .cc-tiles [data-action=network]:not([data-offline]) i {background:#007bf4}
+  .cc-control .cc-tiles [data-action] small {font-size:13px}
+  .cc-player .nm-silent {justify-items:center; text-align:center}
+  .cc-player .nm-silent svg {width:58px; height:58px}
 }
 @media (forced-colors:active) {
   .cc-panel [data-glass] { outline:1px solid CanvasText; outline-offset:-1px }

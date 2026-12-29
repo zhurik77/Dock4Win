@@ -172,7 +172,7 @@ fn bounds(m: &system::Monitor) -> (i32, i32, i32, i32) {
     let gap = px(8.);
     let top = m.work_top.max(m.screen.top + px(26.)) + gap;
     let w = px(420.).min(m.work_right - m.work_left - 2 * gap).max(1);
-    let h = px(630.).min(m.work_bottom - top - gap).max(1);
+    let h = (m.work_bottom - top - gap).max(1);
     (m.work_right - w - gap, top, w, h)
 }
 
