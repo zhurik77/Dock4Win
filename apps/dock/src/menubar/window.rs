@@ -113,6 +113,7 @@ pub(super) unsafe extern "system" fn mirror_proc(
         // never let `DefWindowProcW` run GDI background erasure on resize.
         WM_ERASEBKGND => return LRESULT(1),
         WM_CLOSE => MirrorEvent::Dismiss,
+        super::nook_join::CHANGED => MirrorEvent::NookPanel(HWND(w.0 as _)),
         WM_LBUTTONDOWN => {
             launcher::note_menu_bar_press();
             let (x, y) = at();
@@ -249,6 +250,9 @@ pub(super) unsafe extern "system" fn bar_proc(
         }
         WM_TIMER if w.0 == POINTER_TIMER => app::menu_bar_check_pointer(),
         WM_TIMER if w.0 == ISLAND_HOVER_TIMER => app::menu_bar_island_hover_tick(),
+        super::nook_join::CHANGED => {
+            app::menu_bar_mirror_event(hwnd, MirrorEvent::NookPanel(HWND(w.0 as _)));
+        }
         WM_TIMER if w.0 == VOLUME_TIMER => app::menu_bar_volume_flush(),
         WM_TIMER if w.0 == PROGRESS_TIMER => app::menu_bar_progress_tick(),
         WM_TIMER if w.0 == MONITOR_TIMER => app::menu_bar_monitor_tick(),

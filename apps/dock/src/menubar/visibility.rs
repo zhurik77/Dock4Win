@@ -58,6 +58,10 @@ impl MenuBar {
         if !inside {
             self.menu_hover.update(&self.zones, None)?;
             self.cancel_island_hover();
+            self.nook_join.leave();
+            if self.nook_join.open(self.hwnd) {
+                return Ok(());
+            }
         }
         // A notice keeps the bar down until it is answered or expires.
         if !inside && self.holds_notice() {
@@ -441,16 +445,22 @@ impl MenuBar {
     }
 
     fn hovered_island_trigger(&self, x: f32, y: f32) -> Option<Island> {
+        // The entire active notch shares one dwell, including album art and
+        // the usage meter. Clicks still use their individual hit targets.
+        let height = (self.bounds.bottom - self.bounds.top) as f32;
+        if self.widgets.nook_active()
+            && (0.0..height).contains(&y)
+            && (self.triggers_span.left..self.triggers_span.right).contains(&x)
+        {
+            return Some(Island::Preview("nook"));
+        }
         self.island_hits
             .iter()
             .find_map(|hit| match hit.action {
                 IslandAction::Toggle(island) if hit.at(x, y) => Some(island),
                 _ => None,
             })
-            .or_else(|| {
-                let height = (self.bounds.bottom - self.bounds.top) as f32;
-                super::preview::target_at(&self.zones, x, y, height).map(Island::Preview)
-            })
+            .or_else(|| super::preview::target_at(&self.zones, x, y, height).map(Island::Preview))
     }
 
     fn update_island_hover(&mut self, x: f32, y: f32) -> Result<()> {
@@ -463,6 +473,12 @@ impl MenuBar {
             return Ok(());
         }
         let target = self.hovered_island_trigger(x, y);
+        if target != Some(Island::Preview("nook")) {
+            self.nook_join.leave();
+        } else if self.nook_join.waiting(self.hwnd) {
+            self.cancel_island_hover();
+            return Ok(());
+        }
         match target {
             Some(island) if self.panel != Some(island) => {
                 if self.hover_island != Some(island) {
@@ -517,6 +533,18 @@ impl MenuBar {
         let mut point = POINT::default();
         // SAFETY: Read-only cursor query in the same DPI context as `bounds`.
         unsafe { GetCursorPos(&mut point)? };
+        // Short spans retain the native preview, which fits between menu items.
+        if island == Island::Preview("nook")
+            && self.widgets.nook_active()
+            && self.nook_join.fits(self.scale)
+        {
+            let x = (point.x - self.bounds.left) as f32;
+            let y = (point.y - self.bounds.top) as f32;
+            if self.hovered_island_trigger(x, y) == Some(island) && self.nook_join.begin_hover() {
+                crate::ultimate::open("nook-hover");
+            }
+            return Ok(());
+        }
         self.island_hover_expand_at(gfx, island, point)
     }
 

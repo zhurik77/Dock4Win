@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn hover_opens_without_activation_and_keeps_the_native_row_at_all_scales() {
+    let app: tauri::utils::config::Config =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    assert!(valid("nook-hover"));
+    assert!(!panel_config(&app.app.windows[0], "nook-hover").focus);
+    assert!(!valid("nook-hover--extra"));
+    for (width, height) in [(1920, 28), (3072, 35), (3840, 42)] {
+        let left = -width;
+        let bar = windows::Win32::Foundation::RECT {
+            left,
+            top: -900,
+            right: 0,
+            bottom: -900 + height,
+        };
+        let y = bar.top + height;
+        let rect = seam::decode(bar, height, 401, 1031).unwrap();
+        assert_eq!(rect, (left + 400, y, 630));
+        assert!(seam::decode(bar, height, 0, 1000).is_none());
+        assert!(seam::decode(bar, height, 450, 450).is_none());
+        assert!(seam::decode(bar, height, 10, isize::MAX).is_none());
+        assert!(seam::decode(bar, height, 10, width as isize + 10).is_none());
+    }
+}
+
+#[test]
+fn hover_stays_open_across_the_join_and_closes_after_leaving() {
+    let panel = (120, 35, 550, 418);
+    assert!(seam::contains(panel, 35, (125, 0)));
+    assert!(seam::contains(panel, 35, (300, 34)));
+    assert!(seam::contains(panel, 35, (300, 35)));
+    assert!(seam::contains(panel, 35, (669, 452)));
+    assert!(!seam::contains(panel, 35, (670, 452)));
+    assert!(!seam::contains(panel, 35, (119, 3)));
+    assert!(!seam::contains(panel, 35, (120, 453)));
+}
+
+#[test]
 fn center_has_no_window_wide_material_even_with_acrylic_settings() {
     let app: tauri::utils::config::Config =
         serde_json::from_str(include_str!("../../tauri.conf.json")).expect("application config");

@@ -10,6 +10,8 @@ type Module = typeof modules[number];
 type Page = "control" | "notifications" | "plugins" | "windows" | "settings";
 export type NookProps = {
   ru: boolean;
+  preview?: boolean;
+  merged?: boolean;
   close: () => void;
   go: (page: Page) => void;
   filesRequest?: number;
@@ -211,7 +213,7 @@ function Customize({ ru, prefs, edit }: Shared) {
   })}</div>;
 }
 
-export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: NookProps) {
+export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest, preview, merged }: NookProps) {
   const [prefs, setPrefs] = useState(load);
   const [now, setNow] = useState(Date.now);
   const [editing, configure] = useState(false);
@@ -220,6 +222,8 @@ export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: N
   );
   const [error, setError] = useState("");
   const active = incoming ?? prefs.active;
+  const [interacted, setInteracted] = useState(false);
+  const privateTab = preview && !interacted && ["note", "files", "ai"].includes(active);
   const timing = prefs.timer.deadline !== null && prefs.timer.deadline > now && !prefs.hidden.includes("timer");
   useEffect(() => {
     if (editing || (active !== "home" && !timing)) return;
@@ -248,6 +252,7 @@ export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: N
   const select = (m: Module) => {
     // A native drop can reveal a hidden shelf for this visit only.
     if (prefs.hidden.includes(m)) return;
+    setInteracted(true);
     configure(false);
     setIncoming(null);
     edit({ active: m });
@@ -261,7 +266,7 @@ export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: N
   const dismiss = ru ? "Закрыть" : "Close";
   const left = secondsLeft(prefs.timer, now);
   const notice = prefs.timer.deadline !== null && left === 0;
-  return <main className="nook" lang={ru ? "ru" : "en"}>
+  return <main className="nook" data-detached={merged === false || undefined} lang={ru ? "ru" : "en"}>
     <header>
       <nav aria-label={ru ? "Модули" : "Modules"} onKeyDown={event => {
         if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -289,7 +294,10 @@ export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: N
       <button className="nook-close" title={dismiss} aria-label={dismiss} onClick={close}><Icon name="close"/></button>
     </header>
     <section className="nook-body" key={editing ? "edit" : active}>
-      {editing ? <Customize {...shared}/> :
+      {editing ? <Customize {...shared}/> : privateTab ?
+        <button className="nook-reveal" onClick={()=>select(active)}>
+          <Icon name={active}/>{ru ? "Открыть" : "Open"} · {labels[active]}
+        </button> :
         active === "home" ? <Today {...shared} now={now} go={go} mission={mission}/> :
         active === "media" ? <Spectrum ru={ru}><NookMedia ru={ru}/></Spectrum> :
         active === "files" ? <NookFiles ru={ru}/> :
@@ -302,7 +310,7 @@ export function Nook({ ru, close, go, filesRequest, musicRequest, aiRequest }: N
     <footer>
       {error ? <span role="alert">{error}</span> : editing
         ? <span>{ru ? "Выберите модули и их порядок" : "Choose modules and arrange them"}</span>
-        : active === "note" ? <span>{ru ? "На этом ПК" : "On this PC"} · {prefs.note.length} / {noteLimit}</span>
+        : active === "note" && !privateTab ? <span>{ru ? "На этом ПК" : "On this PC"} · {prefs.note.length} / {noteLimit}</span>
         : active === "timer" ? <span>{ru ? "Таймер продолжит отсчёт после закрытия" : "Keeps time when closed"}</span>
         : <span className="tempo-signature"><img alt="" src="/dock4win.svg"/><strong>{PRODUCT}</strong> · {CREDIT}</span>}
       {prefs.timer.deadline !== null && !prefs.hidden.includes("timer") && !editing &&

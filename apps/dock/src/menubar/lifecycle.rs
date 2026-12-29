@@ -231,6 +231,7 @@ impl MenuBar {
             suppress_volume_release: false,
             panel: None,
             hover_island: None,
+            nook_join: Default::default(),
             hover_opened: None,
             panel_visual: None,
             panel_exit: None,
@@ -914,6 +915,7 @@ impl MenuBar {
 
 impl Drop for MenuBar {
     fn drop(&mut self) {
+        self.nook_join.clear(self.hwnd);
         self.nook_drag = None;
         self.plugins.stop();
         self.music_meter = None;

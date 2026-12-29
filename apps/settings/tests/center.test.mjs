@@ -13,10 +13,11 @@ const {code} = await transformWithEsbuild(readFileSync(file,"utf8"),"Center.tsx"
 const mod = {exports:{}};
 const load=runInThisContext("(function(require,module,exports){" + code + "\n})",{filename:fileURLToPath(file)});
 load((id) => id==="./NookModules" ? {NookMedia:"media-panel"} : id==="./MemoryPanel" ? {MemoryPanel:"memory-panel"} :
+  id==="./WinRustTools" ? {WinRustTools:"winrust-tools"} :
   id.startsWith(".") || id.startsWith("@tauri") ? {} : require(id),mod,mod.exports);
 const { isPage, networkName, level, ControlTiles } = mod.exports;
 test("the notch is separate from the center tabs and accepts only known routes",()=>{
-  for (const target of ["nook","nook-files","nook-media","nook-ai"]) {
+  for (const target of ["nook","nook-hover","nook-files","nook-media","nook-ai"]) {
     assert.equal(isPage(target),false);
     assert.equal(mod.exports.isNook(target),true);
   }
@@ -49,7 +50,8 @@ test("control tiles route to the system and show real, escaped labels",()=>{
     assert.ok(html.includes("Ethernet") && html.includes("220 KB/s"));
     assert.match(html, /<memory-panel[^>]*ram="78"/);
     assert.match(html, /<media-panel/);
-    assert.equal(html.match(/data-glass=""/g)?.length,8);
+    assert.match(html, /<winrust-tools/);
+    assert.match(html, /class="cc-player" data-glass=""/);
     assert.match(html, /class="cc-connectivity" role="group"[^>]+>.*?data-action="network".*?data-action="bluetooth"/);
     assert.ok(!html.includes("<script>"));
     assert.ok(html.includes("UTC 17:05"));
@@ -105,6 +107,7 @@ function fixture(t) {
     }})},
     "./PluginCatalog":{PluginCatalog:"catalog"},
     "./MemoryPanel":{MemoryPanel:"memory-panel"},
+    "./WinRustTools":{WinRustTools:"winrust-tools"},
     "./Spaces":{Spaces:"spaces"},
   };
   const globals={window:globalThis.window,document:globalThis.document};
@@ -213,8 +216,11 @@ test("the shelf opens on request, leaving the notch asks the host to resize",asy
   handlers.page({payload:"nook-files"});
   const panel=find(n=>n.type==="nook");
   assert.ok(panel.filesRequest>0);
+  handlers.page({payload:"nook-hover"});
+  assert.equal(find(n=>n.type==="nook").preview,true);
   handlers.page({payload:"nook-media"});
   const music=find(n=>n.type==="nook");
+  assert.equal(music.preview,false);
   assert.ok(music.musicRequest>0);
   assert.equal(music.filesRequest,0);
   handlers.page({payload:"nook-ai"});
@@ -343,4 +349,14 @@ test("unchanged polls preserve the previous values and avoid needless rerenderin
   assert.ok(!sameSnapshot(null,before));
   for (const change of [{cpu:1},{ram:1},{battery:0},{up:"0"},{down:"3"},{network:"offline"},
     {plugins:["a"]},{plugins:["b","a"]}]) assert.ok(!sameSnapshot(before,{...before,...change}));
+});
+
+test("activity history caps retained samples and never fills in unavailable readings", () => {
+  const {recordSample} = mod.exports;
+  const first = recordSample([], {cpu:3, ram:null});
+  const next = recordSample(first, {cpu:-1, ram:100});
+  assert.deepEqual(first, [{cpu:3,ram:null}]);
+  assert.deepEqual(next, [...first, {cpu:null,ram:100}]);
+  assert.deepEqual(recordSample(next, null).at(-1), {cpu:null,ram:null});
+  assert.equal(recordSample(Array(30).fill(first[0]), {cpu:0,ram:0}).length,30);
 });

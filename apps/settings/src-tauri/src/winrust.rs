@@ -1,6 +1,6 @@
-//! Optional interoperability with WinRust's installed Task Manager.
+//! Explicit commands for the portable WinRust tools or installed Task Manager.
 //! No shell replacement, installation, IFEO changes, or arbitrary CLI arguments.
-use muelle_shell::launcher;
+use muelle_shell::{launcher, winrust::Tool};
 use std::{
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -45,17 +45,52 @@ fn manager() -> Option<PathBuf> {
 }
 
 pub fn installed() -> bool {
-    manager().is_some()
+    Tool::Manager.available() || manager().is_some()
+}
+
+#[derive(serde::Serialize)]
+pub struct Status {
+    explorer: bool,
+    search: bool,
+    manager: bool,
+}
+
+#[tauri::command]
+pub async fn winrust_status(window: tauri::WebviewWindow) -> Result<Status, String> {
+    if window.label() != "center" {
+        return Err("Unknown panel".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let explorer = Tool::Explorer.available();
+        Status {
+            explorer,
+            search: explorer,
+            manager: installed(),
+        }
+    })
+    .await
+    .map_err(|_| "WinRust status unavailable".into())
 }
 
 fn allowed(window: &str, tool: &str) -> bool {
-    window == "center" && matches!(tool, "startup" | "manager" | "about" | "winrust")
+    window == "center"
+        && matches!(
+            tool,
+            "startup" | "manager" | "about" | "winrust" | "explorer" | "search"
+        )
 }
 
 fn open(tool: &str) -> Result<(), &'static str> {
     let unavailable = "Memory tool unavailable";
     let executable = match tool {
-        "winrust" => manager().ok_or(unavailable)?,
+        "winrust" => {
+            if Tool::Manager.launch().is_ok() {
+                return Ok(());
+            }
+            manager().ok_or(unavailable)?
+        }
+        "explorer" => return Tool::Explorer.launch().map_err(|_| unavailable),
+        "search" => return Tool::Search.launch().map_err(|_| unavailable),
         "manager" => known(&FOLDERID_System)
             .ok_or(unavailable)?
             .join("Taskmgr.exe"),

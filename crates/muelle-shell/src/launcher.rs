@@ -75,6 +75,9 @@ pub(crate) fn allow_foreground() {
 /// chose instead of always in File Explorer. With such a replacement, the File
 /// Explorer pin opens This PC in it, falling back to File Explorer if it fails.
 pub fn open(id: &str) -> Result<(), LaunchError> {
+    if crate::winrust::redirect(id, is_file_explorer(id)) {
+        return Ok(());
+    }
     if is_file_explorer(id)
         && crate::file_manager::is_replaced()
         && shell_execute(PCWSTR::null(), crate::file_manager::THIS_PC, None).is_ok()
@@ -102,6 +105,9 @@ fn shell_execute(verb: PCWSTR, id: &str, arguments: Option<&str>) -> Result<(), 
 
 /// Give Windows the actual caller without moving a window it already owns.
 pub fn open_from(id: &str, origin: Origin) -> Result<(), LaunchError> {
+    if crate::winrust::redirect(id, is_file_explorer(id)) {
+        return Ok(());
+    }
     if is_file_explorer(id)
         && crate::file_manager::is_replaced()
         && shell_execute_from(
@@ -1613,6 +1619,9 @@ pub fn reveal(path: &str) -> Result<(), LaunchError> {
     let path = program.as_deref().unwrap_or(path);
     if let Some(panel) = flyouts::foreground() {
         let _ = flyouts::dismiss(panel);
+    }
+    if crate::winrust::reveal(path) {
+        return Ok(());
     }
     with_reveal_item(path, |item| {
         allow_foreground();

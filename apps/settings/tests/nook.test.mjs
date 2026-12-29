@@ -81,7 +81,7 @@ function* elements(node) {
   }
 }
 
-function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0, ai=0 } = {}) {
+function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0, ai=0, preview=false } = {}) {
   const actions = [], states = [], effects = [], cleanups = [];
   let i, tree, interval = null, data = initial, request = files;
   const saved = globalThis.window;
@@ -112,7 +112,7 @@ function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0
     react: hooks,
     "@tauri-apps/api/core": { invoke: async cmd => { if (fail) throw Error(); actions.push(cmd); } },
   });
-  const props = { ru, go: page => actions.push(page), close: () => actions.push("closed") };
+  const props = { ru, preview, go: page => actions.push(page), close: () => actions.push("closed") };
   const last = [];
   function render() {
     i = effects.length = 0;
@@ -144,6 +144,14 @@ function fixture(t, { ru = false, fail = false, initial = null, files=0, music=0
     tick() { render(); interval(); },
   };
 }
+
+test("hover keeps a saved private note out of the DOM until the user chooses the tab", t => {
+  const ui = fixture(t, {initial: JSON.stringify({active:"note", note:"remember"}), preview:true});
+  assert.ok(!ui.firstRender.some(n=>n.type==="textarea"));
+  assert.equal(ui.data().active,"note");
+  ui.click("Note");
+  assert.equal(ui.find(n=>n.type==="textarea").value,"remember");
+});
 
 test("native AI route opens once without changing the saved note or visibility", t => {
   const ui = fixture(t, { initial: JSON.stringify({ active: "note", hidden: ["ai"], note: "keep me" }), ai: 1 });

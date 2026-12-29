@@ -9,11 +9,14 @@ import * as React from "react";
 import * as memory from "../src/memory.ts";
 
 const require = createRequire(import.meta.url);
-const filename = fileURLToPath(new URL("../src/MemoryPanel.tsx", import.meta.url));
-const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), filename, {
-  format: "cjs", jsx: "automatic",
-});
-const load = runInThisContext("(function(require,module,exports){" + code + "\n})", { filename });
+async function component(name) {
+  const filename = fileURLToPath(new URL("../src/" + name + ".tsx", import.meta.url));
+  const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), filename, {
+    format: "cjs", jsx: "automatic",
+  });
+  return runInThisContext("(function(require,module,exports){" + code + "\n})", { filename });
+}
+const load = await component("MemoryPanel");
 
 function* elements(node) {
   if (Array.isArray(node)) {
@@ -25,7 +28,7 @@ function* elements(node) {
 }
 
 // Keep native responses under test control, including requests completing after unmount.
-function fixture(t, replies, ru = false) {
+function fixture(t, replies, ru = false, loader = load, history) {
   const slots = [], effects = [], calls = [];
   let index, tree, stopped = false, writesAfterStop = 0;
   const hooks = {
@@ -56,10 +59,10 @@ function fixture(t, replies, ru = false) {
   }};
   const mod = { exports: {} };
   const imports = { react: hooks, "./memory": memory, "@tauri-apps/api/core": core };
-  load(id => imports[id] ?? require(id), mod, mod.exports);
+  loader(id => imports[id] ?? require(id), mod, mod.exports);
   function render() {
     index = 0;
-    tree = [...elements(mod.exports.MemoryPanel({ ru, cpu: 0, ram: null }))];
+    tree = [...elements((mod.exports.MemoryPanel ?? mod.exports.WinRustTools)({ ru, cpu: 0, ram: null, history }))];
     for (const run of effects.splice(0)) run();
   }
   function stop() {
@@ -84,7 +87,7 @@ function fixture(t, replies, ru = false) {
       if (!stopped) render();
     },
     click(label) {
-      const button = buttons().find(b => label.test(b.children));
+      const button = buttons().find(b => label.test(b["aria-label"] ?? b.children));
       assert.ok(button, "Missing " + label);
       assert.ok(!button.disabled);
       button.onClick();
@@ -105,17 +108,17 @@ test("memory is sampled on demand and the collapsed panel forgets process data",
   assert.equal(panel.find(n => n.props.className === "mem-detail")["aria-busy"], true);
   await panel.settle();
   assert.match(panel.text(), /125 MiB.*Application\.exe/);
-  for (const action of [/Startup apps/, /Task Manager/, /WinRust/]) {
+  for (const action of [/Startup apps/, /Task Manager/]) {
     panel.click(action);
     await panel.settle();
   }
   assert.deepEqual(panel.calls, [["memory_snapshot", undefined], ["memory_tool", { tool: "startup" }],
-    ["memory_tool", { tool: "manager" }], ["memory_tool", { tool: "about" }]]);
+    ["memory_tool", { tool: "manager" }]]);
   panel.click(/Memory/);
   assert.doesNotMatch(panel.text(), /Application\.exe/);
 });
 
-test("bad snapshots offer a retry and WinRust can open only as an explicit action", async t => {
+test("bad snapshots offer a retry and Windows Task Manager stays available with WinRust", async t => {
   const panel = fixture(t, [{ ...sample, availableMib: -1 }, { ...sample, winrustInstalled: true },
     new Error("sensitive path")], true);
   panel.click(/Память/);
@@ -125,12 +128,78 @@ test("bad snapshots offer a retry and WinRust can open only as an explicit actio
   panel.click(/Обновить/);
   await panel.settle();
   assert.match(panel.text(), /Доступно.*ГиБ/);
-  assert.doesNotMatch(panel.text(), /Диспетчер задач/);
-  panel.click(/WinRust/);
+  assert.doesNotMatch(panel.text(), /WinRust/);
+  panel.click(/Диспетчер задач/);
   await panel.settle();
-  assert.deepEqual(panel.calls.at(-1), ["memory_tool", { tool:"winrust" }]);
+  assert.deepEqual(panel.calls.at(-1), ["memory_tool", { tool:"manager" }]);
   assert.ok(panel.find(n => n.props.role === "alert"));
   assert.doesNotMatch(panel.text(), /sensitive path/);
+});
+
+test("WinRust shows installed tools without sampling memory or opening programs", async t => {
+  const panel = fixture(t, [{explorer:true,search:true,manager:true}, null, null, null],
+    true, await component("WinRustTools"));
+  await panel.settle();
+  assert.deepEqual(panel.calls, [["winrust_status", undefined]]);
+  assert.match(panel.text(), /WinRust.*Установлено/);
+  for (const label of [/Проводник/, /Поиск/, /Диспетчер задач/]) {
+    panel.click(label);
+    await panel.settle();
+  }
+  assert.deepEqual(panel.calls.slice(1), ["explorer","search","winrust"].map(tool => ["memory_tool", {tool}]));
+});
+
+test("missing and partial WinRust installs have distinct help and disabled actions", async t => {
+  const tools = await component("WinRustTools");
+  const panel = fixture(t, [{explorer:false,search:true,manager:false},new Error("private"),null], false, tools);
+  await panel.settle();
+  assert.ok(panel.find(n => n.props["data-winrust"] === "explorer").disabled);
+  assert.ok(panel.find(n => n.props["data-winrust"] === "winrust").disabled);
+  panel.click(/Search/);
+  await panel.settle();
+  assert.ok(panel.find(n => n.props.role === "alert"));
+  assert.doesNotMatch(panel.text(), /private/);
+  panel.click(/GitHub/);
+  await panel.settle();
+  assert.deepEqual(panel.calls.at(-1), ["memory_tool", {tool:"about"}]);
+  for (const reply of [null, {explorer:"true",search:true,manager:true}, new Error("private")]) {
+    const failed = fixture(t, [reply], true, tools);
+    await failed.settle();
+    assert.ok(failed.find(n => n.props.role === "alert"));
+    assert.ok(failed.find(n => n.props["data-winrust"] === "search").disabled);
+    assert.doesNotMatch(failed.text(), /private/);
+  }
+});
+
+test("a late WinRust probe cannot update an unmounted control center", async t => {
+  const late = Promise.withResolvers();
+  const panel = fixture(t, [late.promise], false, await component("WinRustTools"));
+  panel.stop();
+  late.resolve({explorer:true,search:true,manager:true});
+  await panel.settle();
+});
+
+test("the history charts skip unavailable points and show the actual sample count", t => {
+  const history = [{cpu:42,ram:null},{cpu:0,ram:100}];
+  const panel = fixture(t, [], false, load, history);
+  assert.match(panel.text(), /Samples.*2/);
+  assert.equal(panel.find(n => n.type === "rect").x,281);
+  assert.equal(panel.find(n => n.type === "rect" && n.props.y === 0).x,291);
+  assert.equal(panel.find(n => n.type === "rect" && n.props.y === 100).x,291);
+  assert.equal(panel.calls.length,0);
+});
+
+test("an absent WinRust installation offers help and a fresh probe", async t => {
+  const panel = fixture(t, [{explorer:false, manager:false, search:false},
+    {explorer:true, manager:true, search:true}], false, await component("WinRustTools"));
+  await panel.settle();
+  assert.match(panel.text(), /Not installed/);
+  assert.ok(panel.find(n => n.props["data-winrust"] === "explorer").disabled);
+  panel.click(/Check again/);
+  await panel.settle();
+  assert.match(panel.text(), /Installed/);
+  assert.equal(panel.find(n => n.props["data-winrust"] === "explorer").disabled, false);
+  assert.deepEqual(panel.calls, [["winrust_status",undefined],["winrust_status",undefined]]);
 });
 
 test("failed refresh clears the old process list", async t => {

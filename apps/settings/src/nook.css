@@ -7,10 +7,10 @@
   --accent: #68b7ff;
   color-scheme: dark;
   color: var(--text);
-  background: #020203;
+  background: #000;
   display: grid;
   grid-template-rows: 60px minmax(0, 1fr) 45px;
-  width: min(570px, 100%);
+  width: 100%;
   height: min(334px, 100%);
   margin: 0 auto;
   padding: 0 22px;
@@ -21,6 +21,13 @@
   -webkit-font-smoothing: antialiased;
 }
 
+.nook[data-detached] { border-radius: 30px; }
+.nook-reveal {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; height: 100%; border-radius: 20px; background: var(--card); color: var(--text);
+}
+.nook-reveal:hover { background: var(--hover); }
+.nook-reveal svg { width: 24px; height: 24px; color: var(--accent); }
 .nook > header, .nook > footer, .nook > header nav, .nook-config > div,
 .nook-presets, .nook-time-actions {
   display: flex;
@@ -187,7 +194,7 @@
   min-height: 183px;
   padding-inline: 5px;
 }
-.nook-dial { display: grid; place-items: center; position: relative; width: 38%; aspect-ratio: 1; }
+.nook-dial { display: grid; place-items: center; position: relative; width: min(38%, 210px); aspect-ratio: 1; }
 .nook-dial > svg { position: absolute; width: 100%; transform: rotate(-90deg); }
 .nook-dial time { font-size: clamp(26px, 7.6vw, 44px); font-weight: 440; letter-spacing: -1px; }
 .nook-time-controls { display: grid; align-content: center; gap: 19px; }
@@ -215,7 +222,8 @@
   .nook-body { animation: nook-reveal .15s ease-out; }
   .nook-config button[role=switch] span { transition: transform .18s ease-out; }
   .nook-links button, .nook-clock { transition: filter .14s; }
-  @keyframes nook-expand { from { opacity: .5; transform: scale(.89,.8); } }
+  @keyframes nook-expand { from { clip-path: inset(0 0 94% round 0 0 34px 34px); }
+    to { clip-path: inset(0 round 0 0 34px 34px); } }
   @keyframes nook-reveal { from { opacity: 0; transform: translateY(-4px); } }
 }
 @media (max-width: 475px) {

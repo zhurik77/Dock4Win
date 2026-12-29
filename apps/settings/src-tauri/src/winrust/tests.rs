@@ -2,7 +2,9 @@ use super::*;
 
 #[test]
 fn memory_tools_require_center_and_accept_no_paths_or_switches() {
-    for s in ["winrust", "manager", "about", "startup"] {
+    for s in [
+        "winrust", "manager", "about", "startup", "explorer", "search",
+    ] {
         assert!(allowed("center", s));
         assert!(!allowed("main", s));
     }
@@ -11,6 +13,8 @@ fn memory_tools_require_center_and_accept_no_paths_or_switches() {
         "http://example.com",
         "rtaskmgr.exe",
         "manager --all",
+        "search --install",
+        "explorer C:\\secret",
         "purge",
     ] {
         assert!(!allowed("center", s));

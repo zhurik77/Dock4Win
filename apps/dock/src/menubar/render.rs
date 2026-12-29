@@ -548,6 +548,9 @@ impl MenuBar {
         self.previous_reveal = self.merged_clip.take().map(|clip| clip.open);
         self.panel_span = Span::default();
         self.draw_island(gfx, look, &layers, width, height, left_end, right)?;
+        if !look.widgets.nook_active() || self.triggers_span.width() <= 0. {
+            self.nook_join.clear(self.hwnd);
+        }
         // Without an island to grow from, the notice hangs from the middle.
         if look.panel == Some(Island::Notice) && self.panel_span.width() <= 0.0 {
             let middle = Span {
@@ -914,6 +917,21 @@ impl MenuBar {
             return Ok(());
         }
         self.triggers_span = strip.span();
+        let joined = if look.widgets.nook_active() {
+            self.joined_span(look, room, bar_height)?
+        } else {
+            None
+        };
+        if let Some(span) = joined {
+            // The body starts at the bar's lower edge. Push the mask's
+            // rounded bottom out of the bar, preserving only its shoulders.
+            island_surface(
+                gfx,
+                layers,
+                IslandGeometry::compact(span, look),
+                bar_height + (22. * look.scale).ceil(),
+            )?;
+        }
         let geometry = IslandGeometry::compact(self.triggers_span, look);
         let mask_height =
             super::preview::mask_height(look.panel, look.widgets, bar_height, look.scale);
@@ -970,6 +988,9 @@ impl MenuBar {
             )?;
         }
         strip.draw(self, gfx, look, &compact)?;
+        if let Some(span) = joined {
+            self.triggers_span = span;
+        }
         self.closed_island = self.triggers_span;
         let divider = music
             .zip(usage)

@@ -12,6 +12,7 @@ from settings_matrix import fixture
 
 HOST = """
 window.commands = [];
+window.tools = [];
 const notices = new Promise(resolve => {
   window.deliver = () => resolve(Array.from({length:10}, (_,i) => ({
     id:i+1, at:Date.now()-i*60000, app:'Тестовое приложение ' + i,
@@ -22,12 +23,14 @@ const notices = new Promise(resolve => {
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener() {}};
 window.__TAURI_INTERNALS__ = {
   metadata:{currentWindow:{label:'center'}}, transformCallback:() => 1,
-  async invoke(cmd) {
+  async invoke(cmd, args) {
     window.commands.push(cmd);
     switch (cmd) {
       case 'plugin:event|listen': return 1;
       case 'get_config': return {language:'ru'};
       case 'center_page': return 'control';
+      case 'winrust_status': return {explorer:true,search:true,manager:true};
+      case 'memory_tool': window.tools.push(args.tool); return;
       case 'center_audio': return {percent:0, muted:false};
       case 'center_notices': return notices;
       case 'center_snapshot': return {
@@ -104,6 +107,13 @@ def panel_page(browser, height, scale, theme):
 def check(browser, scale, theme):
     with panel_page(browser, 630, scale, theme) as page:
         layout(page)
+        assert not page.evaluate("commands.includes('memory_snapshot') || commands.includes('memory_tool')")
+        for action in ["explorer", "search", "winrust"]:
+            button = page.locator(f'[data-winrust="{action}"]')
+            expect(button).to_be_enabled()
+            button.click()
+        assert page.evaluate("tools") == ["explorer", "search", "winrust"]
+        assert not page.evaluate("commands.includes('plugin:window|close')")
         page.locator('[data-panel="notifications"]').click()
         expect(page.locator(".nc-empty")).to_be_visible()
         layout(page)
@@ -168,15 +178,26 @@ def height_check(browser, height):
                 358 if panel == "control" else 384
             )
             if height >= 900:
-                assert 0 <= gap <= 40, (panel, height, "toolbar gap", gap)
                 if panel == "notifications":
+                    assert 0 <= gap <= 40, (panel, height, "toolbar gap", gap)
                     assert page.locator(".nc-notice").count() > 2
-                else:
-                    same_row = page.evaluate("""() => {
-                      const y = id => document.querySelector('[data-action='+id+']').getBoundingClientRect().top;
-                      return Math.abs(y('bluetooth') - y('quick')) < 1;
+                    assert page.evaluate("""() => {
+                      const rect = s => document.querySelector(s).getBoundingClientRect();
+                      return rect('.nc-widgets').top - rect('.nc-events').bottom <= 20;
                     }""")
-                    assert same_row == (height < 1120)
+                else:
+                    compact = page.evaluate("""() => {
+                      const rect = s => document.querySelector(s).getBoundingClientRect();
+                      const player = rect('.cc-player');
+                      return rect('[data-action=network]').right < player.left &&
+                        rect('[data-action=bluetooth]').bottom <= player.bottom + 1 &&
+                        [...document.querySelectorAll('.cc-tiles [data-action]')].every(b => b.offsetHeight <= 90);
+                    }""")
+                    assert compact, (panel, height, "stretched tiles")
+                    expect(page.locator('[data-winrust="winrust"]')).to_be_in_viewport(ratio=0.99)
+                    if height > 1200:
+                        expect(page.locator(".cc-history").last).to_be_in_viewport(ratio=0.99)
+                        assert 0 <= gap <= 40, (panel, height, "bottom status gap", gap)
             elif panel == "notifications":
                 page.locator(".nc-batch button[aria-expanded]").click()
                 expect(page.locator(".nc-notice")).to_have_count(10)
@@ -191,6 +212,6 @@ if __name__ == "__main__":
         chromium = pw.chromium.launch(headless=True)
         for factor, scheme in [(1.25, "dark"), (1, "light"), (1.5, "dark")]:
             check(chromium, factor, scheme)
-        for height in (1340, 900, 480):
+        for height in (1420, 1340, 900, 480):
             height_check(chromium, height)
         chromium.close()

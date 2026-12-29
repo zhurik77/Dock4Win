@@ -1,5 +1,5 @@
 //! Hover-only actions live in the existing non-activating bar HWND. Rendering
-//! reads its latest snapshot; WebView and Mission Control start only on click.
+//! reads its latest snapshot. The full interactive Nook uses the shared panel.
 use super::{
     Action, Island, IslandAction, IslandHit, Language, Look, MenuBar, PANEL_GAP, Span,
     paint::{add_rounded_box, add_visual, retained_rounded_box},

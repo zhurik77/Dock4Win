@@ -471,6 +471,7 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                 MirrorEvent::CheckPointer => {}
                 MirrorEvent::IslandHover if !menu_open => bar.island_hover_tick(&gfx)?,
                 MirrorEvent::IslandHover => {}
+                MirrorEvent::NookPanel(panel) => bar.nook_panel_changed(&gfx, panel)?,
                 MirrorEvent::FinishHide(epoch) => bar.finish_hide(&gfx, epoch)?,
                 MirrorEvent::FinishPanelClose(epoch) => bar.finish_panel_close(&gfx, epoch)?,
                 MirrorEvent::FinishWindowShrink => bar.finish_window_shrink()?,

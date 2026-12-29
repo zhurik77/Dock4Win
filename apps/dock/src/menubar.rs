@@ -26,6 +26,7 @@ mod lifecycle;
 mod merged;
 mod music_visualizer;
 mod nook_drag;
+mod nook_join;
 mod notch;
 mod notice;
 mod paint;
@@ -937,6 +938,7 @@ pub struct MenuBar {
     zones: Vec<(f32, f32, Action)>,
     menu_hover: ultimate::Hover,
     nook_drag: Option<nook_drag::Registration>,
+    nook_join: nook_join::Join,
     visible: bool,
     /// Whether the bar hides now, until the pointer reaches the top edge:
     /// always with "Automatically hide", and with "Intelligent" while the
@@ -1119,6 +1121,7 @@ pub enum MirrorEvent {
     PointerMoved(f32, f32),
     CheckPointer,
     IslandHover,
+    NookPanel(HWND),
     FinishHide(Option<usize>),
     FinishPanelClose(Option<usize>),
     FinishWindowShrink,

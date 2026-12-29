@@ -453,6 +453,7 @@ fn main() {
             bluetooth::bluetooth_action,
             brightness::center_brightness,
             winrust::memory_tool,
+            winrust::winrust_status,
             center::center_action,
             nook::nook_media,
             spectrum::spectrum_frame,

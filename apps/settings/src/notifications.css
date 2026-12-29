@@ -75,8 +75,8 @@
 .nc-panel .nc-editor { scroll-margin-block:6px; }
 .nc-panel .nc-editor button[aria-pressed=true] { background-color:#075ab9; color:white; outline-color:white; }
 .nc-panel > * { flex-shrink:0 }
-.nc-widgets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:auto; }
-.nc-widgets:empty + .nc-footer { margin-top:auto; }
+.nc-widgets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.nc-footer { margin-top:auto; }
 .nc-widgets:empty { display:none; }
 .nc-widgets > :first-child:nth-last-child(2):has(+ .nc-system),
 .nc-widgets > :only-child, .nc-system { grid-column:1 / -1; }

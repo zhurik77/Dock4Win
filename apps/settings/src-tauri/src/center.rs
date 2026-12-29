@@ -1,5 +1,6 @@
 //! The panel shares Settings' single-instance process, never a polling daemon.
 mod requests;
+mod seam;
 use muelle_shell::{launcher, monitor, status, system};
 use std::sync::{Mutex, OnceLock};
 use tauri::utils::config::WindowConfig;
@@ -12,7 +13,10 @@ type Destination = (String, Option<(i32, i32)>);
 pub struct Panel(Mutex<String>, requests::Requests<Destination>);
 
 fn nook_page(page: &str) -> bool {
-    matches!(page, "nook" | "nook-files" | "nook-media" | "nook-ai")
+    matches!(
+        page,
+        "nook" | "nook-hover" | "nook-files" | "nook-media" | "nook-ai"
+    )
 }
 
 fn valid(page: &str) -> bool {
@@ -79,7 +83,7 @@ fn panel_config(settings: &WindowConfig, page: &str) -> WindowConfig {
         center: false,
         width: if nook { 570. } else { 420. },
         height: if nook { 334. } else { 630. },
-        focus: page != "nook-files",
+        focus: !matches!(page, "nook-files" | "nook-hover"),
         min_width: None,
         min_height: None,
         resizable: false,
@@ -100,11 +104,16 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
         super::show_window(app, point);
         return Ok(());
     }
+    let hover = page == "nook-hover";
+    if hover && app.get_webview_window("center").is_some() {
+        return Ok(());
+    }
     *app.state::<Panel>()
         .0
         .lock()
         .map_err(|_| "Panel unavailable")? = page.to_owned();
     let panel = if let Some(window) = app.get_webview_window("center") {
+        seam::disconnect(&window);
         window
             .emit("center-page", page)
             .map_err(|e| e.to_string())?;
@@ -116,12 +125,16 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
             .and_then(|b| b.build())
             .map_err(|e| e.to_string())?
     };
+    let mut join = None;
     if let Some(screen) = point
         .and_then(|(x, y)| system::monitor_at(POINT { x, y }))
         .or_else(system::primary_monitor)
     {
         let (x, y, w, h) = if nook_page(page) {
-            nook_bounds(&screen, super::get_config().menu_bar_island_position, point)
+            let config = super::get_config();
+            let fallback = nook_bounds(&screen, config.menu_bar_island_position, point);
+            join = seam::find(&screen, fallback.3, config.menu_bar_island_merged);
+            join.as_ref().map_or(fallback, |j| j.bounds)
         } else {
             bounds(&screen)
         };
@@ -132,9 +145,27 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
             .set_size(tauri::PhysicalSize::new(w as u32, h as u32))
             .map_err(|e| e.to_string())?;
     }
-    panel.show().map_err(|e| e.to_string())?;
-    if page != "nook-files" {
-        panel.set_focus().map_err(|e| e.to_string())?;
+    if hover {
+        if join.is_none() {
+            return panel.close().map_err(|e| e.to_string());
+        }
+        use windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, ShowWindow},
+        };
+        let hwnd = panel.hwnd().map_err(|e| e.to_string())?;
+        // SAFETY: reveal our own hover window without interrupting keyboard input.
+        unsafe {
+            let _ = ShowWindow(HWND(hwnd.0), SW_SHOWNOACTIVATE);
+        }
+    } else {
+        panel.show().map_err(|e| e.to_string())?;
+        if page != "nook-files" {
+            panel.set_focus().map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(join) = join {
+        seam::connect(&panel, join, hover)?;
     }
     Ok(())
 }

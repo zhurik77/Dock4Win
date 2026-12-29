@@ -121,7 +121,7 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
 </p>
 
 1. In **Menu bar**, enable **Media player** and **System monitor**. For a live equalizer, enable **System audio spectrum** and **Notch → Music visualizer**.
-2. In **Notch**, turn on **Interactive notch**, choose **CPU, memory, network** and enable **Expand on hover**. Hover over the notch or a top menu name for quick actions. Click the notch to open its full panel.
+2. In **Notch**, turn on **Interactive notch**, choose **CPU, memory, network** and enable **Expand on hover**. Rest the pointer on the notch to open all tabs. Move into the panel to use it or move away to dismiss it. Click inside to keep it open until focus changes or you press **Esc**.
 3. In 0.3.0, enable plugins under **Menu bar**. Choose **AI** in the notch or **Notch → Codex · On this PC → Turn on**. Each ring shows the share of a quota used. Check the remaining percentage, reset time and sample age alongside it. The token total covers the latest session with available data. It is not a bill.
 4. To query providers, enable **Menu bar → Online AI usage** separately. If both sources are enabled, the online Codex indicator takes precedence on the bar. The **AI** tab still shows the local summary.
 
@@ -175,7 +175,17 @@ Use the bottom strip for notifications, windows, spaces and plugins. Media trans
 
 Open **Control Center → Memory** in the top bar. The snapshot reports available physical RAM, Dock4Win private commit including its WebView2 children and the five largest process groups. Private commit includes pages outside physical memory. The list is generated on demand and is never saved. Protected processes may be missing.
 
-Choose **Startup apps** to review login items. If [WinRust Task Manager](https://github.com/HuhDept/WinRust) is installed in its standard `Program Files\rtaskmgr` location, the panel offers to open it. Otherwise it offers Windows Task Manager and a link to WinRust. Dock4Win does not install WinRust, replace the shell or terminate other apps.
+Open **Control Center → Memory** for Startup apps and Windows Task Manager. On taller displays the CPU and memory charts use up to 30 samples collected while the panel is open.
+
+### WinRust in Dock4Win
+
+Starting with 0.3.3, Control Center has a dedicated [WinRust](https://github.com/HuhDept/WinRust/releases/tag/v0.9.0) section. To opt in on Windows x64, run `python scripts/winrust_tools.py` from the repository root with Python 3.10 or later. It checks SHA-256 for the pinned 0.9.0 package and both executables, then places the tools and license under `%LOCALAPPDATA%\Dock4Win\WinRust\v0.9.0\tools`. It never runs the full installer.
+
+- **File manager** opens WinRust Explorer. The Dock Explorer pin and regular local folders use it too.
+- **Search** opens a new WinRust window with the search field active in your home folder. Spotlight and Windows indexing stay unchanged.
+- **Task Manager** starts WinRust on demand. **Ctrl+Shift+Esc** still opens the system task manager.
+
+To undo this integration, close the tools, rename `tools` to `tools.off`, then reopen Control Center. Dock4Win leaves the login shell, system folder associations and Windows services unchanged.
 
 Search releases excess cached icons three seconds after closing. After 45 seconds of inactivity it lowers its own memory priority, restoring the previous priority on reopen.
 

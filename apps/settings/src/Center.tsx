@@ -12,6 +12,7 @@ import { loadConfig, logError } from "./config";
 import { resolveLanguage } from "./i18n";
 import { NotificationCenter } from "./NotificationCenter";
 import { MemoryPanel } from "./MemoryPanel";
+import { WinRustTools } from "./WinRustTools";
 import { Spaces } from "./Spaces";
 import { PluginCatalog } from "./PluginCatalog";
 
@@ -19,8 +20,8 @@ const pages = ["control","notifications","windows","spaces","plugins"] as const;
 type Page = typeof pages[number];
 type Connection = "wifi" | "bluetooth";
 const isConnection = (v:unknown): v is Connection => v==="wifi" || v==="bluetooth";
-export function isNook(target: unknown): target is "nook" | "nook-files" | "nook-media" | "nook-ai" {
-  return target === "nook" || target === "nook-files" || target === "nook-media" || target === "nook-ai";
+export function isNook(target: unknown): target is "nook" | "nook-hover" | "nook-files" | "nook-media" | "nook-ai" {
+  return target === "nook" || target === "nook-hover" || target === "nook-files" || target === "nook-media" || target === "nook-ai";
 }
 export function isPage(v: unknown): v is Page {
   return typeof v === "string" && pages.some(p => p === v);
@@ -93,11 +94,19 @@ export function networkName(id:string|undefined, ru:boolean) {
 
 type SystemAction = "network" | "bluetooth" | "power" | "focus" | "display" | "quick";
 type Props = {ru:boolean; close:()=>void};
-type TileProps = {ru:boolean; snapshot:Snapshot|null; act:(id:SystemAction)=>void; children?:ReactNode};
-export function ControlTiles({ru,snapshot:s,act,children}:TileProps) {
+type Reading = Pick<Snapshot, "cpu" | "ram">;
+const sampleLimit = 30;
+export function recordSample(history: readonly Reading[], data: Reading | null) {
+  const valid = (value?: number | null) => value != null && level(value) !== "—" ? value : null;
+  return [...history.slice(1-sampleLimit), {cpu:valid(data?.cpu), ram:valid(data?.ram)}];
+}
+
+type TileProps = {ru:boolean; snapshot:Snapshot|null; history?:readonly Reading[]; act:(id:SystemAction)=>void; children?:ReactNode};
+export function ControlTiles({ru,snapshot:s,history=[],act,children}:TileProps) {
   const offline = s != null && ["offline", "local", "airplane"].includes(s.network);
   const tile=(id:SystemAction,text:string,note?:string)=>
-      <button type="button" onClick={()=>act(id)} data-action={id} data-glass=""
+      <button type="button" onClick={()=>act(id)} data-action={id}
+        data-glass={id==="network" || id==="bluetooth" || id==="quick" ? undefined : ""}
         aria-label={text+(note?" · "+note:"")} title={text+(note?" · "+note:"")}
         data-offline={id==="network" && offline || undefined}>
         <i><Icon name={id==="network" && s?.network==="Ethernet" ? "ethernet" : id} /></i>
@@ -106,11 +115,11 @@ export function ControlTiles({ru,snapshot:s,act,children}:TileProps) {
       </button>;
   return <>
     <div className="cc-tiles">
-      <div className="cc-connectivity" role="group" aria-label={ru?"Подключения и быстрые настройки":"Connections and quick settings"}>
+      <div className="cc-connectivity" role="group" data-glass="" aria-label={ru?"Подключения и быстрые настройки":"Connections and quick settings"}>
         {tile("network",s?.network==="Wi-Fi"?"Wi-Fi":ru?"Сеть":"Network",
           s?.network==="Wi-Fi"?(ru?"Подключено":"Connected"):networkName(s?.network,ru))}
         {tile("bluetooth","Bluetooth")}
-        {tile("quick",ru?"Панель Windows":"Quick settings")}
+        {tile("quick",ru?"Быстрые настройки":"Quick settings")}
       </div>
       <div className="cc-player" data-glass=""><NookMedia ru={ru}/></div>
       {tile("focus",ru?"Фокус":"Focus")}
@@ -118,8 +127,9 @@ export function ControlTiles({ru,snapshot:s,act,children}:TileProps) {
       {tile("power",ru?"Питание":"Power",s?.battery == null ? undefined : level(s.battery))}
     </div>
     {children}
+    <WinRustTools ru={ru}/>
     <div className="cc-readings" data-glass="">
-      <MemoryPanel ru={ru} cpu={s?.cpu ?? null} ram={s?.ram ?? null}/>
+      <MemoryPanel ru={ru} cpu={s?.cpu ?? null} ram={s?.ram ?? null} history={history}/>
       <div className="cc-network"><span>{ru?"Загрузка":"Download"} <b>↓ {s?.down ?? "—"}</b></span>
         <span>{ru?"Отдача":"Upload"} <b>↑ {s?.up ?? "—"}</b></span></div>
       {!!s?.plugins.length && <div className="cc-plugins">{s.plugins.map((p,i)=>
@@ -130,6 +140,7 @@ export function ControlTiles({ru,snapshot:s,act,children}:TileProps) {
 
 function Control({ru,close,connect}:Props & {connect:(kind:Connection)=>void}) {
   const [snapshot,sample]=useState<Snapshot|null>(null);
+  const [history,record]=useState<readonly Reading[]>([]);
   const [audio,setAudio]=useState<Audio|null>(null);
   const [volume,setVolume]=useState<number|null>(null);
   const [error,setError]=useState(false);
@@ -172,6 +183,7 @@ function Control({ru,close,connect}:Props & {connect:(kind:Connection)=>void}) {
         const data=await invoke<Snapshot>("center_snapshot").catch(()=>null);
         if(current!==generation) return;
         sample(previous=>sameSnapshot(previous,data) ? previous : data);
+        if (window.innerHeight >= 1100) record(previous => recordSample(previous,data));
         setUnavailable(!data);
         timer=window.setTimeout(tick,2000);
       };
@@ -201,7 +213,7 @@ function Control({ru,close,connect}:Props & {connect:(kind:Connection)=>void}) {
   };
   const sound=ru?"Звук":"Sound";
   return <div className="cc-control">
-    <ControlTiles ru={ru} snapshot={snapshot} act={act}>
+    <ControlTiles ru={ru} snapshot={snapshot} history={history} act={act}>
     <Brightness ru={ru} settings={()=>act("display")}/>
     <div className="cc-audio" data-glass="">
       <div><button onClick={()=>act("sound")}>{sound} ›</button>
@@ -232,6 +244,8 @@ export function Center() {
   const [connection,connect]=useState<Connection|null>(null);
   const [toolbarActive,setToolbarActive]=useState(false);
   const [nook,setNook]=useState(false);
+  const [preview,setPreview]=useState(false);
+  const [merged,setMerged]=useState(true);
   const [filesRequest,requestFiles]=useState(0);
   const [musicRequest,requestMusic]=useState(0);
   const [aiRequest,requestAi]=useState(0);
@@ -244,6 +258,7 @@ export function Center() {
     const show=(target: string)=>{
       setFailed(false);
       setNook(isNook(target));
+      setPreview(target==="nook-hover");
       connect(isConnection(target)?target:null);
       setPage(isConnection(target)?"control":isPage(target)?target:null);
       setToolbarActive(false);
@@ -259,6 +274,7 @@ export function Center() {
     Promise.all([loadConfig(),subscription.then(()=>invoke<string>("center_page"))]).then(([config,initial])=>{
       if(!live) return;
       const language=resolveLanguage(config.language,navigator.language);
+      setMerged(config.menuBarIslandMerged !== false);
       setRu(language==="ru");
       document.documentElement.lang=language==="ru"?"ru":"en";
       if(!received) show(isPage(initial)||isNook(initial)||isConnection(initial)?initial:"control");
@@ -319,7 +335,7 @@ export function Center() {
   // Avoid a flash of the full-size settings sheet on a cold WebView start.
   if(!page && !nook && !failed) return null;
   if(nook) return <>
-    <Nook ru={ru} close={close} filesRequest={filesRequest} musicRequest={musicRequest} aiRequest={aiRequest}
+    <Nook ru={ru} preview={preview} merged={merged} close={close} filesRequest={filesRequest} musicRequest={musicRequest} aiRequest={aiRequest}
       go={page=>invoke("open_center",{page}).catch(()=>setFailed(true))}/>
     {dragging && <div className="nook-drop">{ru?"Добавить на полку":"Add to shelf"}</div>}
     {failed && <button className="nook-error" onClick={()=>setFailed(false)}>
