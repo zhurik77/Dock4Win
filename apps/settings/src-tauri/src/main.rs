@@ -18,7 +18,6 @@ mod releases;
 mod search;
 mod spaces;
 mod spectrum;
-mod surfaces;
 mod wallpapers;
 mod weather;
 mod weather_cities;
@@ -453,7 +452,6 @@ fn main() {
             bluetooth::bluetooth_devices,
             bluetooth::bluetooth_action,
             brightness::center_brightness,
-            surfaces::center_surfaces,
             winrust::memory_tool,
             center::center_action,
             nook::nook_media,

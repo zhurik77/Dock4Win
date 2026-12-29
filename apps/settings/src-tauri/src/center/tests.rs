@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn center_has_no_window_wide_material_even_with_acrylic_settings() {
+    let app: tauri::utils::config::Config =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).expect("application config");
+    let main = &app.app.windows[0];
+    assert!(main.window_effects.is_some());
+    for page in ["control", "notifications", "nook", "wifi", "nook-files"] {
+        let panel = panel_config(main, page);
+        assert!(panel.transparent && !panel.shadow);
+        assert!(panel.window_effects.is_none());
+        assert_eq!(panel.label, "center");
+        assert_eq!(panel.focus, page != "nook-files");
+    }
+    assert!(main.window_effects.is_some() && main.shadow);
+}
+
+#[test]
 fn nook_is_centered_on_the_selected_monitor() {
     let m = system::Monitor {
         screen: windows::Win32::Foundation::RECT {

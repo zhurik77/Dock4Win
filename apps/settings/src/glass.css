@@ -1,4 +1,4 @@
-/* Detached panels share a native acrylic host cut to the visible tile edges. */
+/* Composite each tile with its contents. Keep the host and all gaps clear. */
 .cc-panel:is([data-page="control"],[data-page="notifications"]) {
   display:grid;
   grid-template: minmax(0,auto) 40px / 1fr 76px;
@@ -11,7 +11,7 @@
   box-shadow:none;
   border-radius:0;
   --tile-glow: linear-gradient(148deg,#ffffff22,transparent 37%,#ffffff04 78%,#ffffff15);
-  --tile-base: rgba(235,242,251,.68);
+  --tile-base: rgba(235,242,251,.92);
   --tile-stroke: inset 0 0 0 1px #ffffff57, inset 0 1px 1.5px #ffffffac, inset 0 -1px 2px #192c4b35;
   --text:#111b2a;
   --text-dim:#324056;
@@ -22,7 +22,7 @@
 }
 @media (prefers-color-scheme:dark) {
   .cc-panel:is([data-page="control"],[data-page="notifications"]) {
-    --tile-base:rgba(22,31,44,.64);
+    --tile-base:rgba(30,36,47,.91);
     --tile-stroke:inset 0 0 0 1px #ffffff34,inset 0 1px 1px #ffffff6b,inset 0 -1px 1px #0002;
     --text:white;
     --text-dim:#edeff7;
@@ -31,9 +31,15 @@
     --track:#ffffff30;
   }
 }
+@media (prefers-reduced-transparency:reduce) {
+  .cc-panel:is([data-page="control"],[data-page="notifications"]) {
+    --tile-base:Canvas; color-scheme:light dark;
+  }
+}
 .cc-panel[data-page="notifications"] {width:min(100%,384px)}
 .cc-panel:is([data-page="control"],[data-page="notifications"]) .cc-body {
   grid-area:1/1/2/-1; scrollbar-width:none; animation:none; min-width:0;
+  overflow-anchor:none;
 }
 .cc-panel:is([data-page="control"],[data-page="notifications"]) > header,
 .cc-panel:is([data-page="control"],[data-page="notifications"]) > nav,
@@ -124,7 +130,10 @@
 .cc-control .cc-audio > div + div button {height:24px; min-width:22px}
 .cc-control .cc-audio input {height:8px; margin:0; overflow:visible; box-shadow:none}
 .cc-control .cc-audio input::-webkit-slider-thumb {height:23px; width:35px; border-radius:16px; border:0}
-.cc-control .cc-audio input:focus-visible {outline-offset:7px}
+.cc-control .cc-audio input:focus-visible {outline:0}
+.cc-control .cc-audio input:focus-visible::-webkit-slider-thumb {
+  box-shadow:0 0 0 2px var(--cc-slider),0 0 0 4px var(--cc-selected);
+}
 .cc-control .cc-audio .sun-small {width:15px; height:15px}
 .cc-control .cc-readings {border-radius:29px; padding:13px 18px; gap:6px}
 .cc-control .cc-network span {display:flex; align-items:center; justify-content:space-between; font-size:11px}
@@ -141,4 +150,5 @@
 }
 @media (forced-colors:active) {
   .cc-panel [data-glass] { outline:1px solid CanvasText; outline-offset:-1px }
+  .cc-control .cc-audio input:focus-visible {outline:2px solid Highlight; outline-offset:8px}
 }

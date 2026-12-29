@@ -163,7 +163,9 @@ Reorder or hide the Today, Media, Files, Timer, Note and AI modules in **Customi
 
 </details>
 
-The Windows compositor follows the rounded edges of each control. Click between tiles to return to the desktop. Use the bottom strip for notifications, windows, spaces and plugins. Media transport follows the active Windows media session. The brightness slider appears only when a single monitor reports a usable DDC/CI range. Otherwise **Display** opens Windows display settings.
+Since 0.3.1, the Control Center and Notification Center draw their tiles and text together on a transparent window. Scrolling or expanding a notification keeps it aligned with its background. Click a gap between tiles or press **Esc** to dismiss the panel. You can start a touch scroll in a gap.
+
+Use the bottom strip for notifications, windows, spaces and plugins. Media transport follows the active Windows media session. The brightness slider appears only when a single monitor reports a usable DDC/CI range. Otherwise **Display** opens Windows display settings.
 
 - **Network** opens nearby Wi-Fi networks. Select a saved network to reconnect through its Windows profile. New networks, credentials and ambiguous names go through Windows. If the list is unavailable, check Windows location permissions or use **Open in Windows**.
 - **Bluetooth** lists paired devices. Search for nearby devices and choose **Pair** to start Windows pairing. A compatible paired BLE peripheral can request a temporary GATT connection for up to 60 seconds while the settings process stays open. Use Windows for classic audio connections and duplicate device names.

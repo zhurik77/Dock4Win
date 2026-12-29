@@ -99,7 +99,6 @@ function fixture(t) {
     "./NookModules":{NookMedia:"media-panel",addNookFiles:async paths=>{calls.push(["shelf",paths]);return true;}},
     "./Brightness":{Brightness:"brightness-control"},
     "./Connections":{Connections:"connections"},
-    "./surfaces":{watchSurfaces:()=>undefined},
     "@tauri-apps/api/webview":{getCurrentWebview:()=>({onDragDropEvent:async cb=>{
       handlers.drop=cb;
       return ()=>delete handlers.drop;
@@ -154,6 +153,34 @@ function fixture(t) {
   };
   return {calls,handlers,settle,refresh:()=>refresh(),pending:()=>refresh,find:fn=>render().find(fn)?.props};
 }
+
+test("the first render stays transparent until the panel route arrives",async t=>{
+  const {find,settle}=fixture(t);
+  const host=n=>n.props.className==="cc-panel";
+  assert.equal(find(host),undefined);
+  await settle();
+  assert.equal(find(host)["data-page"],"control");
+});
+
+test("gaps dismiss a detached panel without closing it on tiles, scroll or other pages",async t=>{
+  const {handlers,calls,settle}=fixture(t);
+  await settle();
+  const closed=()=>calls.filter(([cmd])=>cmd==="closed").length;
+  const press=(tile, button=0, pointerType="mouse")=>handlers.pointerdown({
+    button,pointerType,target:{closest:selector=>selector==="[data-glass]" && tile}
+  });
+  let detached=true;
+  document.querySelector=selector=>detached && selector.includes("data-page") ? {} : null;
+  press(true);
+  press(false,2);
+  press(false,0,"touch");
+  assert.equal(closed(),0);
+  press(false);
+  assert.equal(closed(),1);
+  detached=false;
+  press(false);
+  assert.equal(closed(),1);
+});
 
 test("after a native consent prompt the panel closes only if focus stayed elsewhere",async t=>{
   const {handlers,calls,settle,pending}=fixture(t);

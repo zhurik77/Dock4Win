@@ -7,7 +7,6 @@ import { CREDIT, PRODUCT } from "./brand";
 import { addNookFiles, NookMedia } from "./NookModules";
 import { Brightness } from "./Brightness";
 import { Connections } from "./Connections";
-import { watchSurfaces } from "./surfaces";
 import { useEffect, useRef, useState, type KeyboardEvent as KeyInput, type ReactNode } from "react";
 import { loadConfig, logError } from "./config";
 import { resolveLanguage } from "./i18n";
@@ -279,11 +278,20 @@ export function Center() {
       window.clearTimeout(timer);
       timer=window.setTimeout(checkFocus,180);
     };
+    // The transparent margin also includes the strip left of the panel.
+    // Let touch gestures scroll even when they start between two tiles.
+    const dismissGap=(event:PointerEvent)=>{
+      if(event.button!==0 || event.pointerType==="touch") return;
+      if(!document.querySelector('.cc-panel:is([data-page="control"],[data-page="notifications"])')) return;
+      if(!(event.target as Element | null)?.closest?.("[data-glass]")) close();
+    };
+    window.addEventListener("pointerdown",dismissGap);
     window.addEventListener("blur",blur);
     window.addEventListener("keydown",key);
     return ()=>{
       live=false;
       window.clearTimeout(timer);
+      window.removeEventListener("pointerdown",dismissGap);
       window.removeEventListener("blur",blur);
       window.removeEventListener("keydown",key);
       void subscription.then(stop=>stop()).catch(logError("center listener"));
@@ -308,7 +316,8 @@ export function Center() {
       void subscription.then(stop=>stop()).catch(logError("notch listener"));
     };
   },[nook]);
-  useEffect(()=>watchSurfaces(!nook && (page==="control" || page==="notifications")), [nook,page,revision]);
+  // Avoid a flash of the full-size settings sheet on a cold WebView start.
+  if(!page && !nook && !failed) return null;
   if(nook) return <>
     <Nook ru={ru} close={close} filesRequest={filesRequest} musicRequest={musicRequest} aiRequest={aiRequest}
       go={page=>invoke("open_center",{page}).catch(()=>setFailed(true))}/>

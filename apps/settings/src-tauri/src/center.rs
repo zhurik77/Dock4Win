@@ -2,6 +2,7 @@
 mod requests;
 use muelle_shell::{launcher, monitor, status, system};
 use std::sync::{Mutex, OnceLock};
+use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::POINT;
 
@@ -18,7 +19,14 @@ fn valid(page: &str) -> bool {
     nook_page(page)
         || matches!(
             page,
-            "control" | "notifications" | "windows" | "spaces" | "plugins" | "settings" | "bluetooth" | "wifi"
+            "control"
+                | "notifications"
+                | "windows"
+                | "spaces"
+                | "plugins"
+                | "settings"
+                | "bluetooth"
+                | "wifi"
         )
 }
 
@@ -63,6 +71,30 @@ fn show(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(), St
         })
 }
 
+fn panel_config(settings: &WindowConfig, page: &str) -> WindowConfig {
+    let nook = nook_page(page);
+    WindowConfig {
+        label: "center".into(),
+        title: "Dock4Win".into(),
+        center: false,
+        width: if nook { 570. } else { 420. },
+        height: if nook { 334. } else { 630. },
+        focus: page != "nook-files",
+        min_width: None,
+        min_height: None,
+        resizable: false,
+        always_on_top: true,
+        // A shared HWND backdrop paints the entire WebView rectangle. Let the
+        // WebView composite its own rounded surfaces and scroll them together.
+        transparent: true,
+        window_effects: None,
+        shadow: false,
+        skip_taskbar: true,
+        visible: false,
+        ..settings.clone()
+    }
+}
+
 fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(), String> {
     if page == "settings" {
         super::show_window(app, point);
@@ -78,29 +110,8 @@ fn show_once(app: &AppHandle, page: &str, point: Option<(i32, i32)>) -> Result<(
             .map_err(|e| e.to_string())?;
         window
     } else {
-        let mut config = app
-            .config()
-            .app
-            .windows
-            .first()
-            .ok_or("Missing Settings")?
-            .clone();
-        config.label = "center".into();
-        config.title = "Dock4Win".into();
-        config.center = false;
-        let nook = nook_page(page);
-        config.width = if nook { 570. } else { 420. };
-        config.height = if nook { 334. } else { 630. };
-        config.focus = page != "nook-files";
-        config.min_width = None;
-        config.min_height = None;
-        config.resizable = false;
-        config.always_on_top = true;
-        // Each glass control is its own region. A rectangular window shadow
-        // would reveal the transparent gaps between controls.
-        config.shadow = false;
-        config.skip_taskbar = true;
-        config.visible = false;
+        let settings = app.config().app.windows.first().ok_or("Missing Settings")?;
+        let config = panel_config(settings, page);
         WebviewWindowBuilder::from_config(app, &config)
             .and_then(|b| b.build())
             .map_err(|e| e.to_string())?
