@@ -1,22 +1,35 @@
-# Dock4Win — док-панель и верхнее меню в стиле macOS для Windows 11
-
-**Powered by MacUniverse IT** · [English](README.md) · [Скачать для Windows x64](https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe) · [Все выпуски](https://github.com/zhurik77/Dock4Win/releases) · [Сообщить об ошибке](https://github.com/zhurik77/Dock4Win/issues)
-
-Dock4Win — док-панель, меню запуска приложений и переключатель окон с открытым исходным кодом для Windows 11. Закрепите нужные приложения в доке, наведите указатель на значок для предпросмотра окон и переключайтесь между рабочими столами через Mission Control. В чёлке видны музыка, загрузка ЦП, расход памяти, скорость сети и лимиты Codex.
+<h1 align="center">Dock4Win</h1>
 
 <p align="center">
-  <img src="assets/screenshots/dock.png" width="1040" alt="Панель приложений Dock4Win на рабочем столе Windows">
+  <strong>Док-панель, интерактивная чёлка и поиск в стиле macOS для Windows 11</strong><br>
+  Open Source · Powered by MacUniverse IT · <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/notch.png" width="680" alt="Свёрнутая чёлка Dock4Win в верхней панели меню">
+  <strong><a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe">Скачать для Windows 11 x64</a></strong> ·
+  <a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win-0.3.4-promo.mp4">Проморолик · 20 с · MP4</a> ·
+  <a href="https://github.com/zhurik77/Dock4Win/releases/tag/v0.3.4">Что нового</a>
 </p>
 
-На снимках показан интерфейс Dock4Win с демонстрационными приложениями, музыкой и показателями. [Весь рабочий стол](assets/screenshots/desktop.png).
+<p align="center">
+  <a href="assets/promo/dock4win-cover.png"><img src="assets/promo/dock4win-cover.png" width="43%" alt="Dock4Win на Windows 11 с чёлкой, поиском Spotlight и доком"></a>
+  &nbsp;
+  <a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win-0.3.4-promo.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/promo/dock4win-still.webp">
+    <img src="assets/promo/dock4win-preview.webp" width="43%" alt="Скачать проморолик о Dock, чёлке, Spotlight и Launchpad, 20 секунд">
+  </picture></a>
+</p>
 
-Нажмите **Win**, чтобы открыть [сетку приложений Launchpad](#launchpad), или **Win+S**, чтобы [найти приложение или файл через Spotlight](#spotlight).
+<p align="center">
+  <em>В превью и ролике показаны демонстрационные данные.</em><br>
+  <a href="assets/screenshots/desktop.png">Снимок рабочего стола</a> · <a href="https://github.com/zhurik77/Dock4Win/issues">Сообщить об ошибке</a>
+</p>
 
-Выберите **Поиск → Вид поиска → Оба**, чтобы пользоваться и Spotlight, и Launchpad. [Настройка чёлки](#музыка-системные-показатели-и-codex-в-одной-чёлке) · [Сочетания клавиш](#сочетания-клавиш) · [Плагины](#локальные-плагины)
+Закрепите приложения в доке и наведите указатель на значок, чтобы увидеть окна. Переключайтесь между рабочими столами в Mission Control. В чёлке можно управлять музыкой, следить за загрузкой ЦП и расходом памяти, проверять лимиты Codex.
+
+Чтобы повторить действия из ролика, выберите **Поиск → Вид поиска → Оба**. Нажмите **Win** для [запуска Launchpad](#launchpad) или **Win+S** для [поиска через Spotlight](#spotlight).
+
+[Настройка чёлки](#музыка-системные-показатели-и-codex-в-одной-чёлке) · [Сочетания клавиш](#сочетания-клавиш) · [Плагины](#локальные-плагины) · [Все выпуски](https://github.com/zhurik77/Dock4Win/releases)
 
 ## Установка Dock4Win 0.3.4
 
@@ -94,6 +107,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Dock4Win_0.3.4_x64-setup.exe
 
 ## Настройка рабочего стола
 
+<p align="center">
+  <img src="assets/screenshots/dock.png" width="1040" alt="Панель приложений Dock4Win на рабочем столе Windows">
+</p>
+
 В разделе **Внешний вид** включите **Dock4Win** для доступа к дополнительным функциям или выберите профиль **macOS · Чистый** либо **macOS · Рабочий**. В рабочем профиле включены системные показатели и предпросмотр окон. Оба профиля отключают музыку, счётчики ИИ и погоду. Выбор и видимость маскота сохраняются. Кнопка **Отменить профиль** доступна до закрытия настроек.
 
 Чтобы попробовать другую тему, измените её и нажмите **Вернуть оформление** в том же окне. Так можно отменить изменения размеров, цветов и вида чёлки, сохранив закрепления и сочетания клавиш. Если верхняя панель повторяет цвет развёрнутого окна, отключите **Окрашивать в цвет окна** для просмотра выбранной темы.
@@ -123,6 +140,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Dock4Win_0.3.4_x64-setup.exe
 ![Настройки маскота с десятью персонажами](assets/screenshots/mascot-ru.png)
 
 ### Музыка, системные показатели и Codex в одной чёлке
+
+<p align="center">
+  <img src="assets/screenshots/notch.png" width="680" alt="Свёрнутая чёлка Dock4Win в верхней панели меню">
+</p>
 
 <p align="center">
   <img src="assets/screenshots/notch-open.png" width="620" alt="Раскрытая чёлка Dock4Win с быстрыми действиями"><br>

@@ -1,22 +1,35 @@
-# Dock4Win — a macOS-style dock and menu bar for Windows 11
-
-**Powered by MacUniverse IT** · [Русский](README.ru.md) · [Download for Windows x64](https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe) · [Releases](https://github.com/zhurik77/Dock4Win/releases) · [Report a bug](https://github.com/zhurik77/Dock4Win/issues)
-
-Dock4Win is an open-source dock, app launcher and window switcher for Windows 11. Pin your daily apps, hover for window previews and use Mission Control to switch desktops. The notch at the top keeps music, CPU, RAM, network speeds and Codex limits in view.
+<h1 align="center">Dock4Win</h1>
 
 <p align="center">
-  <img src="assets/screenshots/dock.png" width="1040" alt="Dock4Win app dock on the Windows desktop">
+  <strong>A macOS-style dock, interactive notch and app launcher for Windows 11</strong><br>
+  Open Source · Powered by MacUniverse IT · <a href="README.ru.md">Русский</a>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/notch.png" width="680" alt="The collapsed Dock4Win notch in the top menu bar">
+  <strong><a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe">Download for Windows 11 x64</a></strong> ·
+  <a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win-0.3.4-promo-en.mp4">Video tour · 20 s · MP4</a> ·
+  <a href="https://github.com/zhurik77/Dock4Win/releases/tag/v0.3.4">Release notes</a>
 </p>
 
-The screenshots show Dock4Win with example apps, media and usage data. [See the whole desktop](assets/screenshots/desktop.png).
+<p align="center">
+  <a href="assets/promo/dock4win-cover-en.png"><img src="assets/promo/dock4win-cover-en.png" width="43%" alt="Dock4Win on Windows 11 with the notch, Spotlight and dock"></a>
+  &nbsp;
+  <a href="https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win-0.3.4-promo-en.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/promo/dock4win-still-en.webp">
+    <img src="assets/promo/dock4win-preview-en.webp" width="43%" alt="Download the 20-second tour of the dock, notch, Spotlight and Launchpad">
+  </picture></a>
+</p>
 
-Press **Win** to browse the [Launchpad app grid](#launchpad) or **Win+S** to [search with Spotlight](#spotlight).
+<p align="center">
+  <em>The preview and video use sample data.</em><br>
+  <a href="assets/screenshots/desktop.png">Desktop screenshot</a> · <a href="https://github.com/zhurik77/Dock4Win/issues">Report a bug</a>
+</p>
 
-Choose **Search → Search style → Both** to use both shortcuts. [Set up the interactive notch](#one-notch-for-music-system-stats-and-codex) · [Keyboard shortcuts](#keyboard-shortcuts) · [Plugins](#local-plugins)
+Pin apps to the dock, hover over an icon to preview its windows and switch desktops with Mission Control. Use the notch to skip a track, check CPU and memory usage or see how much of your Codex quota is left.
+
+To try the shortcuts in the video, choose **Search → Search style → Both**. Press **Win** for the [Launchpad app grid](#launchpad) or **Win+S** to [search with Spotlight](#spotlight).
+
+[Set up the notch](#one-notch-for-music-system-stats-and-codex) · [Keyboard shortcuts](#keyboard-shortcuts) · [Plugins](#local-plugins) · [All releases](https://github.com/zhurik77/Dock4Win/releases)
 
 ## Install Dock4Win 0.3.4
 
@@ -94,6 +107,10 @@ The grid stays centered on portrait and landscape screens. **Blur wallpaper** wo
 
 ## Set up your desktop
 
+<p align="center">
+  <img src="assets/screenshots/dock.png" width="1040" alt="Dock4Win app dock on the Windows desktop">
+</p>
+
 Start with **Appearance → Dock4Win** to enable the extra desktop controls. Alternatively, pick **macOS · Clean** or **macOS · Work** in **Appearance**. Work enables system stats and window previews. Both presets turn off music, AI usage and weather. They preserve your mascot choice and visibility. **Undo profile** is available until Settings closes.
 
 Try a theme, then choose **Restore look** in the same window to undo changes to sizes, colors and the notch. Pins and keyboard shortcuts stay intact. If the menu bar matches the maximized window, turn off window tinting to see the selected theme.
@@ -123,6 +140,10 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
 ![Mascot settings and the ten available characters](assets/screenshots/mascot.png)
 
 ### One notch for music, system stats and Codex
+
+<p align="center">
+  <img src="assets/screenshots/notch.png" width="680" alt="The collapsed Dock4Win notch in the top menu bar">
+</p>
 
 <p align="center">
   <img src="assets/screenshots/notch-open.png" width="620" alt="Expanded Dock4Win notch with quick actions"><br>
