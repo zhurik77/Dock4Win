@@ -58,18 +58,7 @@ fn native_notch_owns_one_opaque_row_with_or_without_music() -> anyhow::Result<()
         menubar::{Action, MenuBar, MenuBarWidgets, island::IslandGeometry},
     };
     use anyhow::Context;
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: The dispatcher remains on its owning test thread until the bar drops.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, true, MenuBarWidgets::default())?;
     bar.set_visible(false)?;

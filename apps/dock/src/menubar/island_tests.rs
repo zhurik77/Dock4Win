@@ -562,17 +562,7 @@ fn native_intelligent_bar_hides_only_while_covered_and_reserves_nothing() -> Res
 #[ignore = "Hidden compositor fixture; synthetic monitor readings"]
 fn native_system_monitor_sits_beside_the_app_name_and_samples_only_while_shown() -> Result<()> {
     use anyhow::Context;
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let widgets = MenuBarWidgets {
         system_monitor: true,
@@ -843,7 +833,10 @@ fn native_popup_overflow_and_layout_changes_keep_input_in_sync() -> Result<()> {
                 look.light = light;
                 bar.usage_scroll = 0.0;
                 bar.build(&gfx, &look)?;
-                assert!(bar.visual_height <= height + 1, "popup must fit its display");
+                assert!(
+                    bar.visual_height <= height + 1,
+                    "popup must fit its display"
+                );
                 if height == 1080 {
                     assert!(bar.usage_viewport.is_none());
                     continue;
@@ -2278,17 +2271,7 @@ fn a_track_between_videos_stays_shown_only_for_the_gap() {
 #[test]
 #[ignore = "Hidden compositor fixture; exercises island hover-expand without clicking"]
 fn hover_expand_arms_only_when_enabled_and_opens_when_pointer_stays_on_trigger() -> Result<()> {
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, false, MenuBarWidgets::default())?;
     bar.set_visible(false)?;

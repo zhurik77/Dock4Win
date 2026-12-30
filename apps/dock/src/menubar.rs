@@ -47,6 +47,8 @@ mod island_tests;
 mod mascot_tests;
 #[cfg(test)]
 mod settings_tests;
+#[cfg(test)]
+mod test_support;
 
 use anyhow::Result;
 use muelle_config::{

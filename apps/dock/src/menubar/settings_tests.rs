@@ -16,29 +16,7 @@ fn unified() -> MenuBarWidgets {
 #[test]
 #[ignore = "Hidden native compositor with synthetic monitor samples"]
 fn native_notch_updates_readings_without_rebuilding_the_menu() -> Result<()> {
-    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
-    struct Ole;
-    impl Drop for Ole {
-        fn drop(&mut self) {
-            // SAFETY: Balanced below on this same test thread.
-            unsafe { OleUninitialize() };
-        }
-    }
-    // SAFETY: This fixture owns all the drag targets on the thread.
-    unsafe { OleInitialize(None)? };
-    let _ole = Ole;
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: All composition objects are dropped before this thread's queue.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, true, unified())?;
     bar.set_visible(false)?;
@@ -232,18 +210,7 @@ fn ai_border_is_only_effective_on_separate_capsules() {
 #[test]
 #[ignore = "Hidden native bar with synthetic settings and media, no provider or audio reader"]
 fn native_nook_live_settings_keep_menus_and_refresh_hit_targets() -> Result<()> {
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: Own the queue for the life of this test's compositor.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, true, unified())?;
     bar.set_visible(false)?;
@@ -300,19 +267,40 @@ fn native_nook_live_settings_keep_menus_and_refresh_hit_targets() -> Result<()> 
         .iter()
         .find(|hit| matches!(hit.action, IslandAction::Toggle(Island::Music)))
         .context("music target")?;
+    // Music keeps its own click target. Dwelling on that same target
+    // arms the common notch, including its compact native preview.
+    let x = (active.bounds.0 + active.bounds.2) / 2.;
+    let y = (active.bounds.1 + active.bounds.3) / 2.;
+    assert!(active.at(x, y));
     let point = POINT {
-        x: ((active.bounds.0 + active.bounds.2) / 2.) as i32,
-        y: bar.bounds.top + 10,
+        x: bar.bounds.left + x as i32,
+        y: bar.bounds.top + y as i32,
     };
+    let preview = Island::Preview("nook");
+    // The test supplies a track without starting a media watcher. Start
+    // from a revealed row so the auto-hide transition doesn't re-read it.
+    bar.revealed = true;
+    bar.pointer_moved(&gfx, x, y)?;
+    assert!(bar.look.as_ref().is_some_and(|state| state.track.is_some()));
+    assert_eq!(bar.hover_island, Some(preview));
     bar.island_hover_expand_at(&gfx, Island::Music, point)?;
-    assert_eq!(bar.panel, Some(Island::Music));
-    let mut disabled = bar.look.clone().context("open player")?;
+    assert_eq!(
+        bar.panel, None,
+        "stale music dwell must not open a second panel"
+    );
+    bar.island_hover_expand_at(&gfx, preview, point)?;
+    assert_eq!(bar.panel, Some(preview));
+    let mut disabled = bar.look.clone().context("open preview")?;
     disabled.widgets.island_hover_expand = false;
     bar.apply_look(&gfx, disabled.clone())?;
-    assert_eq!(bar.panel, None, "hovered player closed");
+    assert_eq!(bar.panel, None, "hovered preview closed");
     disabled.panel = Some(Island::Music);
     bar.apply_look(&gfx, disabled)?;
-    assert_eq!(bar.panel, Some(Island::Music), "click remains available");
+    assert_eq!(
+        bar.panel,
+        Some(Island::Music),
+        "native player remains available"
+    );
     let mut mirror = MenuBar::create_mirror(&gfx, look.screen, true, look.widgets)?;
     mirror.set_visible(false)?;
     mirror.mirror.as_mut().context("copy")?.source = Some(look.clone());

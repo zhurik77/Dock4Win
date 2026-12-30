@@ -113,21 +113,8 @@ fn hover_preview_respects_the_actual_row_and_its_edges() {
 #[ignore = "Hidden native menu bar testing the popup and hit zones"]
 fn hover_preview_opens_without_music_and_survives_the_gap() -> Result<()> {
     use crate::menubar::{Island, IslandAction};
-    use windows::Win32::{
-        Foundation::POINT,
-        System::WinRT::{
-            CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-            DispatcherQueueOptions,
-        },
-    };
-    // SAFETY: Own the queue for this test until the compositor drops.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    use windows::Win32::Foundation::POINT;
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, false, MenuBarWidgets::default())?;
     bar.set_visible(false)?;
@@ -223,18 +210,7 @@ fn rows_never_show_half_a_pair_or_overflow_their_slot() {
 #[test]
 #[ignore = "Hidden native menu bar with synthetic monitor, clock and music"]
 fn native_ultimate_bar_layout_at_multiple_scales() -> Result<()> {
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: Own the queue for this test thread until its compositor drops.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
+    let _thread = crate::menubar::test_support::compositor_thread()?;
     let gfx = Gfx::new()?;
     let mut bar = MenuBar::create(&gfx, false, false, true, MenuBarWidgets::default())?;
     bar.set_visible(false)?;
