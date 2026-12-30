@@ -5,6 +5,22 @@ Publish a clock or a short status by placing one JSON file per plugin in
 Dock4Win reads local data only. It never runs plugin scripts or loads code.
 Treat each label and value as public text visible on screen and in recordings.
 
+## Built-in indicators
+
+Open **Control Center → Plugins** in the 0.3.4 source build. Turn on the menu bar
+switch and choose an indicator. The following three are off by default and
+require no external scripts or network connection.
+
+| Indicator | What it shows |
+| --- | --- |
+| Free disk space | Space available to your account on the local Windows volume |
+| Uptime | Elapsed time since Windows started |
+| ISO week | Week number for the local calendar date, with Monday as the first day |
+
+The menu bar has three slots. FastLLM takes priority, followed by local JSON
+files in filename order, then built-in system indicators. If an enabled
+indicator has no slot, turn off another item in the catalog.
+
 ## Try the examples
 
 Run these commands in PowerShell from the repository root. The first example
@@ -49,8 +65,11 @@ the compact bar reader. Disabling plugins stops both readers.
 
 The bar and panel each cache a sample for 30 seconds. The visible AI
 tab requests an update once a minute and when it becomes visible.
-Each reader scans the last 192 KiB of up to 16 recent
-local session logs under `$CODEX_HOME/sessions` or `~/.codex/sessions`.
+Each reader checks up to 16 recent local session logs under
+`$CODEX_HOME/sessions` or `~/.codex/sessions`. In 0.3.4 on Windows it can reuse
+the numeric summary of an unchanged file for up to five minutes. It rechecks
+access and file metadata on each scan. A changed file triggers a new read of
+up to 192 KiB from the end of that file.
 It only uses numeric counters and timestamps from `token_count` events.
 The panel labels samples over 30 minutes old as stale. Both readers
 ignore events older than 24 hours and expired quota windows.

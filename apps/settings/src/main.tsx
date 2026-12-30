@@ -1,8 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Center } from "./Center";
+import { logError } from "./config";
 import "./styles.css";
 import "./center.css";
 import "./memory.css";
@@ -16,8 +15,20 @@ import "./spectrum.css";
 import "./glass.css";
 import "./connections.css";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {getCurrentWindow().label === "center" ? <Center /> : <App />}
-  </StrictMode>,
-);
+// Each panel is its own WebView. Keep the settings catalogue and translations
+// out of the hot path when opening the notch or the control center.
+const root = createRoot(document.getElementById("root")!);
+async function openWindow() {
+  const View = getCurrentWindow().label === "center"
+    ? (await import("./Center")).Center
+    : (await import("./App")).App;
+  root.render(<StrictMode><View /></StrictMode>);
+}
+
+void openWindow().catch(error => {
+  logError("loading window")(error);
+  const ru = /^ru(?:[-_]|$)/i.test(navigator.language);
+  root.render(<button type="button" onClick={() => location.reload()}>
+    {ru ? "Не удалось открыть окно. Повторить" : "Could not load this window. Retry"}
+  </button>);
+});

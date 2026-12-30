@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { WorldClock, WorldEditor, defaultZones, worldSettings, type WorldPrefs } from "./WorldClock";
 
 type Props = { ru: boolean; close: () => void };
 type NetworkIssue = "offline" | "local" | "airplane";
@@ -15,7 +16,7 @@ type Snapshot = {
 type Notice = { id: number; at: number; app: string; title: string; body: string };
 type Alert = { id: "cpu" | "ram" | "battery" | "plugins" | NetworkIssue; at: number; value: number | null };
 type EventIdentity = Pick<Notice | Alert, "id" | "at">;
-type Widgets = { clock: boolean; calendar: boolean; system: boolean; utc: boolean };
+type Widgets = { clock: boolean; calendar: boolean; system: boolean; utc: boolean; world?: WorldPrefs };
 type Feed = { snapshot: Snapshot | null; alerts: Alert[]; unavailable: boolean };
 
 const storageKey = "muelle.notification-center.widgets.v1";
@@ -32,8 +33,10 @@ export function widgetSettings(raw: string | null): Widgets {
   try {
     const saved = raw && JSON.parse(raw);
     if (!saved) return defaults;
-    const choice = (key: keyof Widgets) => typeof saved[key] === "boolean" ? saved[key] : defaults[key];
-    return { clock: choice("clock"), calendar: choice("calendar"), system: choice("system"), utc: choice("utc") };
+    const choice = (key: keyof typeof defaults) => typeof saved[key] === "boolean" ? saved[key] : defaults[key];
+    const world = worldSettings(saved.world);
+    return { clock: choice("clock"), calendar: choice("calendar"), system: choice("system"),
+      utc: choice("utc"), ...(world && { world }) };
   } catch {
     return defaults;
   }
@@ -299,8 +302,8 @@ export function NotificationCenter({ ru, close }: Props) {
   const [editing, setEditing] = useState(false);
   const [volatile, setVolatile] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
-  function toggle(key: keyof Widgets) {
-    const next = { ...widgets, [key]: !widgets[key] };
+  const zones = widgets.world?.zones ?? defaultZones;
+  function save(next: Widgets) {
     setWidgets(next);
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(next));
@@ -308,6 +311,10 @@ export function NotificationCenter({ ru, close }: Props) {
     } catch {
       setVolatile(true);
     }
+  }
+  function toggle(key: keyof Widgets) {
+    if (key === "world") save({ ...widgets, world: { enabled: !widgets.world?.enabled, zones } });
+    else save({ ...widgets, [key]: !widgets[key] });
   }
   async function showWindows() {
     try {
@@ -317,13 +324,15 @@ export function NotificationCenter({ ru, close }: Props) {
       setOpenFailed(true);
     }
   }
-  const labels = ru ? { clock: "Часы", calendar: "Календарь", system: "Система" }
-    : { clock: "Clock", calendar: "Calendar", system: "System" };
+  const labels = ru ? { clock: "Часы", calendar: "Календарь", system: "Система", world: "Мировые часы" }
+    : { clock: "Clock", calendar: "Calendar", system: "System", world: "World Clock" };
   return <div className="nc-panel">
     <EventList ru={ru} now={now} alerts={alerts} notices={notices} />
     <section className="nc-widgets" aria-label={ru ? "Виджеты" : "Widgets"}>
       {widgets.calendar && <Calendar ru={ru} now={now} />}
       {widgets.clock && <Clock ru={ru} now={now} utc={widgets.utc} swap={() => toggle("utc")} />}
+      {widgets.world?.enabled && <WorldClock ru={ru} zones={zones} minute={Math.floor(now.getTime() / 60000)}
+        localDay={Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())}/>}
       {widgets.system && <SystemWidget ru={ru} snapshot={snapshot} />}
     </section>
     <div className="nc-footer">
@@ -335,11 +344,15 @@ export function NotificationCenter({ ru, close }: Props) {
       </button>
     </div>
     {editing && <div ref={revealEditor} className="nc-editor" role="group" aria-label={ru ? "Виджеты" : "Widgets"}>
-      {(["calendar", "clock", "system"] as const).map(key =>
-        <button key={key} type="button" data-glass="" aria-pressed={widgets[key]} onClick={() => toggle(key)}>
-          {widgets[key] ? "✓ " : "+ "}{labels[key]}
-        </button>)}
+      {(["calendar", "clock", "system", "world"] as const).map(key => {
+        const enabled = key === "world" ? !!widgets.world?.enabled : widgets[key];
+        return <button key={key} type="button" data-glass="" aria-pressed={enabled} onClick={() => toggle(key)}>
+          {enabled ? "✓ " : "+ "}{labels[key]}
+        </button>;
+      })}
     </div>}
+    {editing && widgets.world?.enabled && <WorldEditor ru={ru} zones={zones}
+      onChange={next => save({ ...widgets, world: { enabled: true, zones: next } })}/>}
     {volatile && <small data-glass="" role="status">{ru ? "Изменения действуют до закрытия" : "Changes apply to this session only"}</small>}
     {openFailed && <small data-glass="" role="alert">{ru ? "Нажмите Win + N для открытия уведомлений" : "Press Win + N to open notifications"}</small>}
     {unavailable && <small data-glass="" role="status">{ru ? "Показатели системы недоступны" : "System metrics are unavailable"}</small>}

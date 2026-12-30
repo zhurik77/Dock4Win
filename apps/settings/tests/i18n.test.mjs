@@ -8,7 +8,13 @@ import { transformWithEsbuild } from "vite";
 const filename = fileURLToPath(new URL("../src/i18n.ts", import.meta.url));
 const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), filename, { format: "cjs" });
 const module = { exports: {} };
-new Function("require", "module", "exports", code)(createRequire(filename), module, module.exports);
+const language = { exports: {} };
+const resolver = fileURLToPath(new URL("../src/language.ts", import.meta.url));
+const compiled = await transformWithEsbuild(readFileSync(resolver, "utf8"), resolver, { format: "cjs" });
+new Function("module", "exports", compiled.code)(language, language.exports);
+const require = createRequire(filename);
+new Function("require", "module", "exports", code)(
+  id => id === "./language" ? language.exports : require(id), module, module.exports);
 const { resolveLanguage, textsFor } = module.exports;
 
 test("automatic language resolves supported Windows regional locales and falls back safely", () => {

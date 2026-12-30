@@ -349,3 +349,89 @@ fn only_known_plugins_can_be_toggled_and_unrelated_data_is_untouched() -> io::Re
     assert!(read_from(dir, NOW).is_empty());
     Ok(())
 }
+
+const METERS: [&str; 3] = ["disk", "uptime", "iso-week"];
+
+#[test]
+fn native_meters_are_opt_in_and_respect_the_master_switch() -> io::Result<()> {
+    let root = Scratch::new()?;
+    let dir = root.0.join("plugins");
+    let meters = |master| -> io::Result<Vec<CatalogItem>> {
+        Ok(catalog::list(&dir, NOW, master)?
+            .into_iter()
+            .filter(|item| METERS.contains(&item.kind))
+            .collect())
+    };
+    let initial = meters(true)?;
+    assert_eq!(initial.len(), 3);
+    assert!(
+        initial
+            .iter()
+            .all(|i| !i.installed && !i.enabled && i.status == "available")
+    );
+    assert!(!dir.exists());
+    for bad in ["../disk", "uptime.on", "ISO-week", "disk:C", "system"] {
+        assert!(catalog::change(&dir, bad, true).is_err());
+    }
+    for id in METERS {
+        catalog::change(&dir, id, true)?;
+        catalog::change(&dir, id, true)?;
+    }
+    assert!(
+        meters(false)?
+            .iter()
+            .all(|i| i.installed && i.enabled && i.status == "paused" && i.value.is_none())
+    );
+    assert!(names(&dir)?.is_empty());
+    for id in METERS {
+        catalog::change(&dir, id, false)?;
+    }
+    assert!(
+        meters(true)?
+            .iter()
+            .all(|i| i.installed && !i.enabled && i.status == "off" && i.value.is_none())
+    );
+    assert!(read_from(&dir, NOW).is_empty());
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn live_windows_meters_follow_json_priority_and_resume_when_space_opens() -> io::Result<()> {
+    let root = Scratch::new()?;
+    let dir = &root.0;
+    for id in METERS {
+        catalog::change(dir, id, true)?;
+    }
+    let lines = read_from(dir, NOW);
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].contains(": ") && lines[0].ends_with("iB"));
+    assert!(lines[1].starts_with("Up "));
+    assert!(lines[2].contains("-W"));
+    fs::write(dir.join("disk.json"), BUILD)?;
+    let list = catalog::list(dir, NOW, true)?;
+    assert_eq!(
+        list.iter().find(|i| i.id == "iso-week").map(|i| i.status),
+        Some("overflow")
+    );
+    assert_eq!(list.iter().filter(|i| i.status == "ready").count(), 3);
+    assert_eq!(read_from(dir, NOW)[0], "Build OK");
+    catalog::change(dir, "disk", false)?;
+    assert!(read_from(dir, NOW)[2].contains("-W"));
+    catalog::change(dir, "disk", true)?;
+    assert_eq!(fs::read_to_string(dir.join("disk.json"))?, BUILD);
+    Ok(())
+}
+
+#[test]
+fn tampered_native_marker_never_grants_access_or_replaces_other_content() -> io::Result<()> {
+    let root = Scratch::new()?;
+    let dir = &root.0;
+    catalog::change(dir, "uptime", true)?;
+    let marker = dir.join(".catalog/uptime.on");
+    fs::write(&marker, "other")?;
+    assert!(read_from(dir, NOW).is_empty());
+    assert!(catalog::change(dir, "uptime", true).is_err());
+    assert_eq!(fs::read_to_string(marker)?, "other");
+    Ok(())
+}

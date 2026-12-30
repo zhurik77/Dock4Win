@@ -147,6 +147,9 @@ pub fn watch_airplane_mode(hwnd: isize, message: u32) -> Option<crate::watch::Re
 
 /* ----------------------------------------------------------------- Volume */
 
+mod audio;
+pub use audio::{AudioAction, output_volume};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Volume {
     pub muted: bool,
@@ -250,56 +253,24 @@ impl AudioWatch {
 
     /// Current volume of the default speakers, or `None` without any.
     pub fn volume(&mut self) -> Option<Volume> {
-        self.follow_default();
-        let (_, endpoint, _) = self.endpoint.as_ref()?;
-        // SAFETY: Plain queries on a live COM object.
-        let (level, muted) = unsafe {
-            (
-                endpoint.GetMasterVolumeLevelScalar().ok()?,
-                endpoint.GetMute().ok()?.as_bool(),
-            )
-        };
-        let percent = (level.clamp(0.0, 1.0) * 100.0).round() as u8;
-        let level = match level {
-            l if l < 0.01 => 0,
-            l if l < 0.34 => 1,
-            l if l < 0.67 => 2,
-            _ => 3,
-        };
-        Some(Volume {
-            muted,
-            level,
-            percent,
-        })
+        audio::read(self.current_endpoint().ok()?).ok()
     }
 
     /// Uses the watched default output; the existing callback updates all UI.
     pub fn set_percent(&mut self, percent: u8) -> Result<()> {
-        self.follow_default();
-        let (_, endpoint, _) = self.endpoint.as_ref().ok_or_else(|| {
-            windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL)
-        })?;
-        // SAFETY: The endpoint belongs to this COM-initialized thread. The
-        // event context is optional. No waits, enumeration or new watcher.
-        unsafe {
-            endpoint.SetMasterVolumeLevelScalar(
-                f32::from(percent.min(100)) / 100.0,
-                std::ptr::null(),
-            )?;
-            if percent > 0 && endpoint.GetMute()?.as_bool() {
-                endpoint.SetMute(false, std::ptr::null())?;
-            }
-        }
-        Ok(())
+        audio::set_percent(self.current_endpoint()?, percent)
     }
 
     pub fn toggle_mute(&mut self) -> Result<()> {
+        audio::toggle_mute(self.current_endpoint()?)
+    }
+
+    fn current_endpoint(&mut self) -> Result<&IAudioEndpointVolume> {
         self.follow_default();
         let (_, endpoint, _) = self.endpoint.as_ref().ok_or_else(|| {
             windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL)
         })?;
-        // SAFETY: Read and update our current, live endpoint on its apartment.
-        unsafe { endpoint.SetMute(!endpoint.GetMute()?.as_bool(), std::ptr::null()) }
+        Ok(endpoint)
     }
 
     /// Moves the volume callback to the default device if it changed.

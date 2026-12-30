@@ -144,6 +144,7 @@ impl MenuBar {
             plugins: Default::default(),
             monitor_reading: muelle_shell::monitor::Reading::default(),
             monitor_widths: (0.0, [0.0; 2]),
+            metrics: Vec::new(),
             hwnd,
             _target: target,
             surface,
@@ -631,6 +632,7 @@ impl MenuBar {
         self.usage = bar.usage.take();
         self.tray = bar.tray.take();
         self.sync_music_meter();
+        self.sync_monitor();
         self.sync_plugins();
         result
     }

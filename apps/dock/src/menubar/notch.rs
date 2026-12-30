@@ -1,6 +1,9 @@
 //! A single mask, hit area and exclusion zone for the interactive notch.
 //! Music and provider hit targets stay inside the row and take priority.
 mod fit;
+mod metrics;
+
+pub(super) use metrics::Metric;
 
 use super::{
     Action, HEIGHT, Island, IslandAction, IslandHit, Look, MONITOR_FONT, MONITOR_TUCK, MenuBar,
@@ -196,13 +199,12 @@ impl Strip {
                 if split {
                     row.rule(x)?;
                 }
-                if self.layout.stacked {
-                    row.stacked(&lines[index..index + 2], x, row.px(width))?;
-                } else {
-                    let slot = row.px(width) / 2.;
-                    row.label(&lines[index], x, slot, false)?;
-                    row.label(&lines[index + 1], x + slot, slot, false)?;
-                }
+                bar.metrics.extend(row.metric_pair(
+                    &lines[index..index + 2],
+                    x,
+                    row.px(width),
+                    self.layout.stacked,
+                )?);
                 x += row.px(width);
                 split = true;
             }
@@ -254,36 +256,6 @@ impl Row<'_> {
         )
     }
 
-    fn stacked(&self, lines: &[String], x: f32, width: f32) -> Result<()> {
-        let half = self.px(HEIGHT) / 2.;
-        let tuck = self.px(MONITOR_TUCK);
-        for (i, line) in lines.iter().enumerate() {
-            let item = self.gfx.text_brush_fitted(
-                line,
-                self.scale,
-                MONITOR_FONT,
-                false,
-                Ink::Light,
-                width - self.px(8.),
-            )?;
-            let y = if i == 0 {
-                half - item.height + tuck
-            } else {
-                half - tuck
-            };
-            add_visual(
-                &self.gfx.compositor,
-                self.layers,
-                &item.brush.cast()?,
-                (x + (width - item.width) / 2.).round(),
-                y.round(),
-                item.width,
-                item.height,
-            )?;
-        }
-        Ok(())
-    }
-
     fn rule(&self, x: f32) -> Result<()> {
         let c = &self.gfx.compositor;
         let h = self.px(12.);
@@ -312,18 +284,6 @@ impl Row<'_> {
             item.height,
         )?;
         Ok(())
-    }
-
-    fn label(&self, text: &str, x: f32, width: f32, bold: bool) -> Result<()> {
-        let item = self.gfx.text_brush_fitted(
-            text,
-            self.scale,
-            11.5,
-            bold,
-            Ink::Light,
-            width - self.px(3.),
-        )?;
-        self.image(&item, x + (width - item.width) / 2., self.px(0.6))
     }
 
     fn meter(&self, x: f32, data: &Usage) -> Result<()> {

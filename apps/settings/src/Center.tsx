@@ -9,7 +9,7 @@ import { Brightness } from "./Brightness";
 import { Connections } from "./Connections";
 import { useEffect, useRef, useState, type KeyboardEvent as KeyInput, type ReactNode } from "react";
 import { loadConfig, logError } from "./config";
-import { resolveLanguage } from "./i18n";
+import { resolveLanguage } from "./language";
 import { NotificationCenter } from "./NotificationCenter";
 import { MemoryPanel } from "./MemoryPanel";
 import { WinRustTools } from "./WinRustTools";

@@ -175,6 +175,9 @@
 }
 .wr-tools button[data-winrust=search] svg {background:#7866dc}
 .wr-tools button[data-winrust=winrust] svg {background:#178058}
+.wr-tools button:only-child {
+  grid-column:1 / -1; flex-direction:row; gap:11px; padding:5px; font-size:14px;
+}
 .wr-tools button:disabled svg {background:var(--track); color:inherit}
 .wr-help button {padding:6px 8px; border-radius:12px; color:var(--cc-fill); font-size:12px; font-weight:600}
 @media(max-width:350px) {

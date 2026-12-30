@@ -541,8 +541,8 @@ impl<'a> Query<'a> {
             // are not meant as file searches.
             Query::General(text)
                 if inline
+                    && conversions::parse(text).is_none()
                     && calc::evaluate(text).is_none()
-                    && conversions::convert(text).is_none()
                     && as_url(text).is_none() =>
             {
                 (text, 3)
@@ -821,6 +821,13 @@ fn content_results(text: &str, extras: &Extras) -> Vec<Row> {
     }
 }
 
+fn calculator_row(answer: String, strings: &Strings) -> Row {
+    row(
+        strings.calculator,
+        Entry::new(Kind::Calculator, format!("= {answer}"), answer),
+    )
+}
+
 fn general_results<'a>(
     text: &str,
     entries: Entries<'a, '_>,
@@ -828,23 +835,25 @@ fn general_results<'a>(
     config: &SearchConfig,
     extras: &Extras,
 ) -> Vec<Row> {
-    let query = text.to_lowercase();
     let strings = extras.strings;
     let mut rows = Vec::new();
 
     if config.keywords_enabled {
         rows.extend(keyword_row(text, &config.keywords, strings));
     }
-    if config.show_calculator
-        && let Some(answer) = calc::evaluate(text).map(calc::format).or_else(|| {
-            conversions::convert(text)
-                .map(|(value, unit)| format!("{} {unit}", calc::format(value)))
-        })
-    {
-        rows.push(row(
-            strings.calculator,
-            Entry::new(Kind::Calculator, format!("= {answer}"), answer),
-        ));
+    if config.show_calculator {
+        // A prefix like "1m" can also be a custom keyword. Keep that shortcut
+        // first, but skip the name index and generic web fallback for conversions.
+        if let Some(conversion) = conversions::parse(text) {
+            if rows.len() < extras.max_rows {
+                rows.push(calculator_row(conversion.format(), strings));
+            }
+            rows.truncate(extras.max_rows);
+            return rows;
+        }
+        if let Some(answer) = calc::evaluate(text) {
+            rows.push(calculator_row(calc::format(answer), strings));
+        }
     }
     if config.show_addresses
         && let Some(url) = as_url(text)
@@ -852,6 +861,7 @@ fn general_results<'a>(
         rows.push(row(strings.website, Entry::new(Kind::Url, text, url)));
     }
 
+    let query = text.to_lowercase();
     let prepared = PreparedQuery::new(&query, history);
     // Keep at most `limit + 1` best matches per section so removing the single
     // overall top hit still leaves up to `limit` items for each section.
@@ -1213,6 +1223,153 @@ mod tests {
             search("6 * 7", [], &history, &settings())[0].entry.target,
             "42"
         );
+    }
+
+    #[test]
+    fn precise_conversions_skip_names_dictionary_contents_and_web() {
+        let files = [file(r"C:\100 Мбит в мегабайтах.txt")];
+        let history = History::default();
+        let mut narrowing = Narrowing::default();
+        let extras = Extras {
+            definition: None,
+            has_dictionary: true,
+            contents: &Contents::Pending,
+            max_rows: ROWS,
+            strings: &crate::strings::ENGLISH,
+        };
+        for (input, expected) in [
+            ("1,5 км в м", "1500 m"),
+            ("100 Мбит/с в МБ/с", "12.5 MB/s"),
+            ("1 MiB/s to Mbps", "8.388608 Mbps"),
+            ("2,5 недели в часы", "420 h"),
+            ("20 ft² in m²", "1.8580608 m²"),
+            ("1.5 м3 в л", "1500 L"),
+            ("09:15 UTC+3 в UTC", "06:15 UTC"),
+            ("23:45 utc to UTC+05:30", "05:15 UTC+05:30 (+1)"),
+            ("00:10 UTC+14 → UTC-12", "22:10 UTC-12 (-2)"),
+            ("= 5:05 UTC-3:30 to UTC+1", "09:35 UTC+1"),
+            ("08:00 UTC в UTC-00:30", "07:30 UTC-00:30"),
+        ] {
+            let query = Query::parse(input);
+            assert!(query.word().is_none(), "{input}");
+            assert!(query.content_search(true).is_none(), "{input}");
+            let entries = Entries {
+                apps: &[],
+                files: &files,
+                narrowing: &mut narrowing,
+            };
+            let rows = super::search(input, entries, &history, &settings(), &extras, None);
+            assert_eq!(rows.len(), 1, "{input}");
+            let result = &rows[0].entry;
+            assert_eq!(result.kind, Kind::Calculator, "{input}");
+            assert_eq!(result.name, format!("= {expected}"), "{input}");
+            assert_eq!(result.target, expected, "{input}");
+            assert!(narrowing.steps.is_empty(), "scanned files for {input}");
+        }
+    }
+
+    #[test]
+    fn conversion_keeps_enabled_keyword_first_and_respects_the_row_limit() {
+        let run = |keywords_enabled, max_rows| {
+            let config = SearchConfig {
+                keywords_enabled,
+                keywords: vec![SearchKeyword::new("1m", "https://example.org/q={query}").unwrap()],
+                ..settings()
+            };
+            let mut narrowing = Narrowing::default();
+            let entries = Entries {
+                apps: &[],
+                files: &[file(r"C:\1m to cm.txt")],
+                narrowing: &mut narrowing,
+            };
+            let extras = Extras {
+                definition: None,
+                has_dictionary: false,
+                contents: &Contents::Pending,
+                max_rows,
+                strings: &crate::strings::ENGLISH,
+            };
+            let rows = super::search(
+                "1m to cm",
+                entries,
+                &History::default(),
+                &config,
+                &extras,
+                None,
+            );
+            assert!(narrowing.steps.is_empty());
+            rows
+        };
+        let rows = run(true, 2);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].entry.kind, Kind::Web);
+        assert_eq!(rows[0].entry.target, "https://example.org/q=to%20cm");
+        assert_eq!(rows[0].badge.as_deref(), Some("1m"));
+        assert_eq!(rows[1].entry.kind, Kind::Calculator);
+        assert_eq!(rows[1].entry.target, "100 cm");
+        let single = run(true, 1);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].entry.kind, Kind::Web);
+        assert!(run(true, 0).is_empty());
+        let disabled = run(false, 2);
+        assert_eq!(disabled.len(), 1);
+        assert_eq!(disabled[0].entry.kind, Kind::Calculator);
+    }
+
+    #[test]
+    fn file_category_can_search_a_conversion_literal() {
+        let files = [file(r"C:\1,5 км в м.txt")];
+        let rows = super::search(
+            "1,5 км в м",
+            Entries {
+                apps: &[],
+                files: &files,
+                narrowing: &mut Narrowing::default(),
+            },
+            &History::default(),
+            &settings(),
+            &Extras {
+                definition: None,
+                has_dictionary: true,
+                contents: &Contents::Pending,
+                max_rows: ROWS,
+                strings: &crate::strings::ENGLISH,
+            },
+            Some(Kind::File),
+        );
+        assert_eq!(
+            rows[0].entry.kind,
+            Kind::File,
+            "category chip must take precedence"
+        );
+    }
+
+    #[test]
+    fn malformed_conversions_stay_ordinary_searches() {
+        for input in [
+            "== 12 km to m",
+            "= = 1 GiB to MB",
+            "24:00 UTC to UTC+3",
+            "12:60 UTC to UTC",
+            "10:1 UTC to UTC-4",
+            "12:30 UTC+14:30 to UTC+3",
+            "18:21 UTC to UTC-13",
+            "12:30 UTC+2:90 to UTC",
+            "12:30 UTC+2:1 to UTC",
+            "12:30 UTC+ to UTC",
+            "18:30 UTC2 to UTC",
+            "18:30 UTC+1 UTC",
+            "18:30 UTC in UTC+2 meeting",
+            "18:30 UTC to GMT",
+            "18:30 UTC to 北京时间",
+        ] {
+            let rows = search(input, [], &History::default(), &settings());
+            assert!(
+                rows.iter().all(|r| r.entry.kind != Kind::Calculator),
+                "{input}"
+            );
+            assert!(rows.iter().any(|r| r.entry.kind == Kind::Web), "{input}");
+        }
     }
 
     #[test]

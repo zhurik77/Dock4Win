@@ -59,22 +59,40 @@ export function Trace({bands,style}:{bands:number[];style:Style}){
 function useSpectrum(){
   const [sample,update]=useState<Snapshot>(empty);
   useEffect(()=>{
-    let live=true;
+    let generation=0;
+    let previous:Snapshot|undefined;
+    let quietFrames=0;
     let timer:number;
     const reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const tick=async()=>{
+    const page=typeof document==="undefined"?undefined:document;
+    const tick=async(id:number)=>{
       let frame:Snapshot;
       try{frame=reading(await invoke("spectrum_frame"));}
       catch{frame=empty;}
-      if(!live)return;
-      update(frame);
-      // Backpressure keeps a stalled IPC from queuing frames. No listener or
-      // background webview survives closing the panel.
-      const period=frame.status==="off"?690:frame.status==="unavailable"?350:reduce.matches?250:34;
-      timer=window.setTimeout(tick,period);
+      if(id!==generation)return;
+      const last=previous;
+      if(!last || frame.status!==last.status ||
+          frame.bands.some((level,i)=>level!==last.bands[i])){
+        previous=frame;
+        update(frame);
+      }
+      // Short gaps in speech still animate at full rate. Sustained silence
+      // only needs enough requests to detect playback and keep the lease.
+      quietFrames=frame.status==="ready" && !frame.bands.some(Boolean)
+        ? Math.min(6,quietFrames+1) : 0;
+      const period=frame.status==="off"?690:frame.status==="unavailable"?350:
+        reduce.matches?250:quietFrames>=6?125:34;
+      timer=window.setTimeout(()=>tick(id),period);
     };
-    void tick();
-    return ()=>{live=false;window.clearTimeout(timer);};
+    const pause=()=>{generation++;window.clearTimeout(timer);};
+    const sync=()=>{
+      pause();
+      quietFrames=0;
+      if(!page?.hidden)void tick(generation);
+    };
+    page?.addEventListener("visibilitychange",sync);
+    sync();
+    return ()=>{pause();page?.removeEventListener("visibilitychange",sync);};
   },[]);
   return sample;
 }

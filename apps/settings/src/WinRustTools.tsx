@@ -49,16 +49,19 @@ function useWinRust() {
 export function WinRustTools({ru}: {ru:boolean}) {
   const {status, busy, error, run} = useWinRust();
   const count = tools.filter(({key}) => status?.[key]).length;
+  const managerOnly = status?.manager && count === 1;
+  const visible = managerOnly ? tools.filter(({key}) => key === "manager") : tools;
+  const ready = count === visible.length;
   const summary = !status ? (busy ? "…" : "—")
-    : count === tools.length ? (ru ? "Установлено" : "Installed")
+    : ready ? (ru ? "Установлено" : "Installed")
     : !count ? (ru ? "Не установлено" : "Not installed")
     : (ru ? "Доступно " : "Available ") + count + "/" + tools.length;
   return <section className="cc-winrust" data-glass="" aria-label="WinRust" aria-busy={busy}>
     <div><strong>WinRust</strong>
-      <small data-ready={count === tools.length}>{summary}</small>
+      <small data-ready={ready}>{summary}</small>
     </div>
     <div className="wr-tools">
-      {tools.map(({tool, key, path, ru:rus, en}) => {
+      {visible.map(({tool, key, path, ru:rus, en}) => {
         const label = ru ? rus : en;
         const available = !!status?.[key];
         return <button key={key} type="button" aria-label={label + " · WinRust"} data-winrust={tool}
@@ -70,7 +73,7 @@ export function WinRustTools({ru}: {ru:boolean}) {
       })}
     </div>
     {error && <span role="alert">{ru ? "WinRust недоступен. Проверьте установку." : "WinRust unavailable. Check your installation."}</span>}
-    {(error || (status && count < tools.length)) && <div className="wr-help">
+    {(error || (status && !ready)) && <div className="wr-help">
       <button type="button" disabled={busy} onClick={() => void run("about")}>WinRust GitHub ↗</button>
       <button type="button" disabled={busy} onClick={() => void run()}>{ru ? "Проверить" : "Check again"}</button>
     </div>}

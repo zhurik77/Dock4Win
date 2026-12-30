@@ -93,7 +93,7 @@
   background: #22b267;
 }
 
-.plugin-catalog .pc-label small:is([data-status="invalid"], [data-status="expired"],
+.plugin-catalog .pc-label small:is([data-status="invalid"], [data-status="expired"], [data-status="unavailable"],
   [data-status="stale"], [data-status="overflow"]) {
   color: color-mix(in srgb, #f39816 45%, var(--text));
   white-space: normal;
@@ -118,6 +118,9 @@
 }
 
 .plugin-catalog .pc-fastllm { background: linear-gradient(#9984ff, #5b48c9); }
+.plugin-catalog .pc-disk { background: linear-gradient(#8596ab, #475b73); }
+.plugin-catalog .pc-uptime { background: linear-gradient(#2ac69d, #097d74); }
+.plugin-catalog .pc-iso-week { background: linear-gradient(#ff7163, #d43346); }
 .plugin-catalog .pc-folder { background: linear-gradient(#57bffa, #167cec); }
 
 .plugin-catalog .pc-connect {

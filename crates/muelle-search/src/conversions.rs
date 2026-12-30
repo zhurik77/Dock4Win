@@ -1,5 +1,30 @@
 //! Strict, offline unit conversions for the calculator result.
 
+mod clock;
+
+pub enum Answer {
+    Quantity(f64, &'static str),
+    Clock(clock::Time),
+}
+
+impl Answer {
+    pub fn format(self) -> String {
+        match self {
+            Self::Quantity(value, label) => format!("{} {label}", crate::calc::format(value)),
+            Self::Clock(time) => time.format(),
+        }
+    }
+}
+
+pub fn parse(input: &str) -> Option<Answer> {
+    let input = input.trim();
+    let text = input.strip_prefix('=').unwrap_or(input).trim_start();
+    if matches!(text.as_bytes(), [_, b':', ..] | [_, _, b':', ..]) {
+        return clock::parse(text).map(Answer::Clock);
+    }
+    convert(text).map(|(value, label)| Answer::Quantity(value, label))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dimension {
     Length,
@@ -8,6 +33,9 @@ enum Dimension {
     Storage,
     Speed,
     Temperature,
+    TransferRate,
+    Area,
+    Volume,
 }
 
 struct Unit {
@@ -29,6 +57,17 @@ fn unit(name: &str) -> Option<Unit> {
         "MiB" | "МиБ" => (Storage, "MiB", 1048576.),
         "GiB" | "ГиБ" => (Storage, "GiB", 1073741824.),
         "TiB" | "ТиБ" => (Storage, "TiB", 1099511627776.),
+        "bps" | "bit/s" | "бит/с" => (TransferRate, "bps", 0.125),
+        "kbps" | "Kbps" | "kbit/s" | "кбит/с" | "Кбит/с" => (TransferRate, "kbps", 125.),
+        "Mbps" | "Mbit/s" | "Мбит/с" => (TransferRate, "Mbps", 125_000.),
+        "Gbps" | "Gbit/s" | "Гбит/с" => (TransferRate, "Gbps", 125_000_000.),
+        "B/s" | "Б/с" => (TransferRate, "B/s", 1.),
+        "kB/s" | "KB/s" | "КБ/с" => (TransferRate, "kB/s", 1e3),
+        "MB/s" | "МБ/с" => (TransferRate, "MB/s", 1e6),
+        "GB/s" | "ГБ/с" => (TransferRate, "GB/s", 1e9),
+        "KiB/s" | "КиБ/с" => (TransferRate, "KiB/s", 1024.),
+        "MiB/s" | "МиБ/с" => (TransferRate, "MiB/s", 1_048_576.),
+        "GiB/s" | "ГиБ/с" => (TransferRate, "GiB/s", 1_073_741_824.),
         _ => return physical_unit(&name.to_lowercase()),
     };
     Some(Unit {
@@ -53,15 +92,52 @@ fn physical_unit(name: &str) -> Option<Unit> {
         "lb" | "lbs" | "фунт" | "фунтов" => (Mass, "lb", 0.45359237),
         "oz" | "унция" | "унций" => (Mass, "oz", 0.028349523125),
         "ms" | "мс" => (Duration, "ms", 0.001),
-        "s" | "sec" | "с" | "сек" => (Duration, "s", 1.),
-        "min" | "мин" => (Duration, "min", 60.),
-        "h" | "hr" | "ч" => (Duration, "h", 3600.),
-        "d" | "days" | "дней" | "д" => (Duration, "d", 86400.),
+        "s" | "sec" | "seconds" | "second" | "с" | "сек" | "секунда" | "секунды" | "секунд" => {
+            (Duration, "s", 1.)
+        }
+        "min" | "mins" | "minute" | "minutes" | "мин" | "минута" | "минуты" | "минут" => {
+            (Duration, "min", 60.)
+        }
+        "h" | "hr" | "hrs" | "hour" | "hours" | "ч" | "час" | "часа" | "часов" | "часы" => {
+            (Duration, "h", 3600.)
+        }
+        "d" | "day" | "days" | "дней" | "д" | "день" | "дня" | "дни" | "сутки" | "суток" => {
+            (Duration, "d", 86400.)
+        }
+        "wk" | "week" | "weeks" | "нед" | "неделя" | "недели" | "недель" => {
+            (Duration, "wk", 604800.)
+        }
         "km/h" | "км/ч" => (Speed, "km/h", 1.),
         "m/s" | "м/с" => (Speed, "m/s", 3.6),
         "mph" => (Speed, "mph", 1.609344),
         "°c" | "c" | "°с" => (Temperature, "°C", 1.),
         "°f" | "f" => (Temperature, "°F", 5. / 9.),
+        _ => return area_or_volume(name),
+    };
+    Some(Unit {
+        dimension,
+        label,
+        scale,
+    })
+}
+
+fn area_or_volume(name: &str) -> Option<Unit> {
+    use Dimension::*;
+    let (dimension, label, scale) = match name {
+        "cm²" | "cm2" | "см²" | "см2" => (Area, "cm²", 0.0001),
+        "m²" | "m2" | "м²" | "м2" => (Area, "m²", 1.),
+        "km²" | "km2" | "км²" | "км2" => (Area, "km²", 1e6),
+        "ft²" | "ft2" | "sqft" => (Area, "ft²", 0.09290304),
+        "ha" | "hectare" | "hectares" | "га" | "гектар" | "гектара" | "гектаров" => {
+            (Area, "ha", 1e4)
+        }
+        "acre" | "acres" | "акр" | "акра" | "акров" => (Area, "acre", 4046.8564224),
+        "ml" | "мл" => (Volume, "mL", 0.001),
+        "l" | "liter" | "liters" | "litre" | "litres" | "л" | "литр" | "литра" | "литров" => {
+            (Volume, "L", 1.)
+        }
+        "cm³" | "cm3" | "см³" | "см3" => (Volume, "cm³", 0.001),
+        "m³" | "m3" | "м³" | "м3" => (Volume, "m³", 1000.),
         _ => return None,
     };
     Some(Unit {
@@ -78,28 +154,35 @@ impl Unit {
 }
 
 /// Require a complete number, unit, relation and unit (e.g. `1.5 km to mi`).
-pub fn convert(input: &str) -> Option<(f64, &'static str)> {
-    let text = input.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim_start();
+fn convert(text: &str) -> Option<(f64, &'static str)> {
     let end = text.find(|c: char| !c.is_ascii_digit() && !matches!(c, '+' | '-' | '.' | ','))?;
     if end == 0 {
         return None;
     }
-    let value = text[..end].replace(',', ".").parse::<f64>().ok()?;
+    let number = &text[..end];
+    let value = if number.contains(',') {
+        number.replace(',', ".").parse::<f64>().ok()?
+    } else {
+        number.parse::<f64>().ok()?
+    };
     let mut terms = text[end..].split_whitespace();
-    let from = unit(terms.next()?)?;
-    if !matches!(
-        terms.next()?.to_lowercase().as_str(),
-        "to" | "in" | "в" | "→"
-    ) {
+    let source = terms.next()?;
+    if !relation(terms.next()?) {
         return None;
     }
+    let from = unit(source)?;
     let to = unit(terms.next()?)?;
     if from.dimension != to.dimension || terms.next().is_some() {
         return None;
     }
     let answer = (value - from.offset()) * (from.scale / to.scale) + to.offset();
     answer.is_finite().then_some((answer, to.label))
+}
+
+fn relation(text: &str) -> bool {
+    text.eq_ignore_ascii_case("to")
+        || text.eq_ignore_ascii_case("in")
+        || matches!(text, "в" | "В" | "→")
 }
 
 #[cfg(test)]
@@ -128,8 +211,24 @@ mod tests {
             ("1 TB to GB", 1000., "GB"),
             ("1 TiB to KiB", 1073741824., "KiB"),
             ("1 kB to B", 1000., "B"),
+            ("1 week in days", 7., "d"),
+            ("3 часа в минуты", 180., "min"),
+            ("90 секунд в мин", 1.5, "min"),
+            ("= 2,5 литра в мл", 2500., "mL"),
+            ("1 L in cm³", 1000., "cm³"),
+            ("1 м² в см2", 10000., "cm²"),
+            ("1 km2 to ha", 100., "ha"),
+            ("1 акр в га", 0.40468564224, "ha"),
+            ("1 Gbps to MB/s", 125., "MB/s"),
+            ("1 Гбит/с в Мбит/с", 1000., "Mbps"),
+            ("1,25 MB/s in kbps", 10000., "kbps"),
+            ("1 MB/s to KiB/s", 976.5625, "KiB/s"),
+            ("8 Mbps to B/s", 1000000., "B/s"),
+            ("1 GiB/s in MiB/s", 1024., "MiB/s"),
         ] {
-            let (value, label) = convert(query).unwrap_or_else(|| panic!("{query}"));
+            let Some(Answer::Quantity(value, label)) = parse(query) else {
+                panic!("{query}");
+            };
             assert_eq!(label, unit);
             assert!((value - expected).abs() < 1e-9, "{query}: {value}");
         }
@@ -151,8 +250,13 @@ mod tests {
             "20 °C in kg",
             "1 km km to m",
             "1 Mb in MB",
+            "1 GB in MB/s",
+            "1 м в м²",
+            "1 м² в м³",
+            "1 mb/s to Mb/s",
+            "1 mph in Mbps",
         ] {
-            assert_eq!(convert(input), None, "{input}");
+            assert!(parse(input).is_none(), "{input}");
         }
     }
 }

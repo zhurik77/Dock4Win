@@ -6,10 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     env, fs,
-    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+mod cache;
+use cache::Cache;
 
 const DAY: u64 = 86400;
 const TAIL_BYTES: usize = 192 * 1024;
@@ -28,7 +31,7 @@ pub struct Limit {
 }
 
 impl Limit {
-    fn parse(value: &Value, now: u64) -> Option<Self> {
+    fn parse(value: &Value) -> Option<Self> {
         let percent = value.get("used_percent")?.as_f64()?;
         if !(0.0..=100.0).contains(&percent) {
             return None;
@@ -39,10 +42,7 @@ impl Limit {
         }
         let reset = match value.get("resets_at") {
             None | Some(Value::Null) => None,
-            Some(r) => Some(
-                r.as_u64()
-                    .filter(|&t| t > now && t <= now + minutes * 60 + 300)?,
-            ),
+            Some(r) => Some(r.as_u64()?),
         };
         Some(Self {
             used: percent.round() as u8,
@@ -101,9 +101,45 @@ struct Totals {
 struct Latest {
     quota: Option<(u64, Vec<Limit>)>,
     tokens: Option<(u64, u64)>,
+    recheck: Option<u64>,
 }
 
 impl Latest {
+    // Reread this one tail when time alone can change the winning counters.
+    // A lower-priority event may become relevant after a quota resets.
+    fn recheck_at(&mut self, second: u64) {
+        self.recheck = Some(self.recheck.map_or(second, |old| old.min(second)));
+    }
+
+    fn current_limit(&mut self, value: &Value, now: u64) -> Option<Limit> {
+        let limit = Limit::parse(value)?;
+        if let Some(reset) = limit.reset {
+            if reset <= now {
+                return None;
+            }
+            let earliest = reset.saturating_sub(limit.minutes * 60 + 300);
+            if earliest > now {
+                self.recheck_at(earliest);
+                return None;
+            }
+            self.recheck_at(reset);
+        }
+        Some(limit)
+    }
+
+    fn merge(&mut self, other: &Self) {
+        if let Some((at, limits)) = &other.quota
+            && self.quota.as_ref().is_none_or(|(t, _)| at > t)
+        {
+            self.quota = Some((*at, limits.clone()));
+        }
+        if let Some((at, total)) = other.tokens
+            && self.tokens.is_none_or(|(t, _)| at > t)
+        {
+            self.tokens = Some((at, total));
+        }
+    }
+
     fn ingest_tail(&mut self, tail: &[u8], now: u64, truncated: bool) {
         // A truncated prefix might contain an embedded valid-looking event.
         // Never treat it as a complete record.
@@ -130,7 +166,12 @@ impl Latest {
         let Some(at) = timestamp_ms(raw.timestamp) else {
             return;
         };
-        if at / 1000 > now + 120 || now.saturating_sub(at / 1000) > DAY {
+        let second = at / 1000;
+        if second > now + 120 {
+            self.recheck_at(second - 120);
+            return;
+        }
+        if now.saturating_sub(second) > DAY {
             return;
         }
         if event
@@ -141,6 +182,7 @@ impl Latest {
         {
             return;
         }
+        self.recheck_at(second + DAY + 1);
         if let Some(total) = event
             .info
             .and_then(|i| i.total_token_usage)
@@ -155,7 +197,7 @@ impl Latest {
         {
             let limits: Vec<_> = [q.primary, q.secondary]
                 .iter()
-                .filter_map(|value| Limit::parse(value.as_ref()?, now))
+                .filter_map(|value| self.current_limit(value.as_ref()?, now))
                 .collect();
             if !limits.is_empty() {
                 self.quota = Some((at, limits));
@@ -252,44 +294,13 @@ fn candidates(
     Some(files)
 }
 
-fn tail(path: &Path, buf: &mut Vec<u8>) -> Option<bool> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    let mut file = options.open(path).ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || linked(&meta) {
-        return None;
-    }
-    let start = meta.len().saturating_sub(TAIL_BYTES as u64);
-    file.seek(SeekFrom::Start(start)).ok()?;
-    buf.clear();
-    file.take(TAIL_BYTES as u64).read_to_end(buf).ok()?;
-    Some(start > 0)
-}
-
-fn read_home(home: &Path, now: u64) -> Option<Reading> {
-    let mut latest = Latest::default();
-    let mut buf = Vec::with_capacity(TAIL_BYTES + 1);
-    let mut guards = Vec::new();
-    for (_, path) in candidates(home, now, &mut guards)? {
-        if let Some(truncated) = tail(&path, &mut buf) {
-            latest.ingest_tail(&buf, now, truncated);
-        }
-    }
-    latest.reading()
-}
-
 pub fn read() -> Option<Reading> {
+    static CACHE: Mutex<Cache> = Mutex::new(Cache::new());
     let home = match env::var_os("CODEX_HOME") {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(env::var_os("USERPROFILE")?).join(".codex"),
     };
-    read_home(&home, now_secs()?)
+    CACHE.lock().ok()?.read_home(&home, now_secs()?)
 }
 
 #[cfg(test)]

@@ -14,7 +14,15 @@ const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), file
 });
 const module = { exports: {} };
 const load = runInThisContext("(function(require,module,exports,window,document){" + code + "\n})", { filename });
-const require = createRequire(filename);
+const nativeRequire = createRequire(filename);
+const worldFile = fileURLToPath(new URL("../src/WorldClock.tsx", import.meta.url));
+const worldCode = await transformWithEsbuild(readFileSync(worldFile, "utf8"), worldFile, {
+  format: "cjs", jsx: "automatic",
+});
+const world = { exports: {} };
+runInThisContext("(function(require,module,exports){" + worldCode.code + "\n})", { filename: worldFile })
+  (nativeRequire, world, world.exports);
+const require = id => id === "./WorldClock" ? world.exports : nativeRequire(id);
 load(require, module, module.exports);
 const { monthGrid, widgetSettings, alertEvents, NotificationCenter } = module.exports;
 
@@ -41,6 +49,88 @@ test("only known widget switches are restored, never notification content", () =
   }
   assert.deepEqual(widgetSettings('{"system":false,"utc":true,"title":"private"}'),
     { ...defaults, system: false, utc: true });
+});
+
+test("world clock is opt-in and accepts only distinct known zones, preserving them when off", () => {
+  const loadWorld = world => widgetSettings(JSON.stringify({ world })).world;
+  for (const invalid of [7, null, {}, { enabled: "yes" }, "Europe/London"]) {
+    assert.equal(loadWorld(invalid), undefined);
+  }
+  const zones = ["UTC", "Asia/Tokyo", "Asia/Kathmandu"];
+  for (const enabled of [true, false]) {
+    assert.deepEqual(loadWorld({ enabled, zones: ["__proto__", null, "Unknown", "UTC", ...zones, "Europe/London"] }),
+      { enabled, zones });
+  }
+  assert.deepEqual(loadWorld({ enabled: true, zones: [] }).zones, world.exports.defaultZones);
+  assert.deepEqual(loadWorld({ enabled: true, zones: null }).zones, world.exports.defaultZones);
+});
+
+test("world clock accounts for DST, year boundaries, midnight and fractional offsets", () => {
+  const { cityTime } = world.exports;
+  const stamp = (zone, iso, localDay = iso.slice(0, 10), ru = false) =>
+    cityTime(zone, Date.parse(iso), Date.parse(localDay), ru);
+  assert.deepEqual(stamp("America/New_York", "2026-03-08T06:59:37Z"),
+    { hour: 1, minute: 59, time: "01:59", day: "Today", offset: "UTC−5" });
+  assert.deepEqual(stamp("America/New_York", "2026-03-08T07:00:00Z"),
+    { hour: 3, minute: 0, time: "03:00", day: "Today", offset: "UTC−4" });
+  assert.deepEqual(stamp("Asia/Kathmandu", "2026-12-31T18:15:00Z", "2026-12-31", true),
+    { hour: 0, minute: 0, time: "00:00", day: "Завтра", offset: "UTC+5:45" });
+  assert.equal(stamp("UTC", "2026-12-31T23:59:00Z", "2027-01-01", true).day, "Вчера");
+  assert.equal(stamp("Europe/London", "2026-10-25T00:30:00Z").offset, "UTC+1");
+  assert.equal(stamp("Europe/London", "2026-10-25T01:30:00Z").offset, "UTC+0");
+  assert.equal(stamp("America/St_Johns", "2026-01-05T05:30:00Z").offset, "UTC−3:30");
+  assert.equal(stamp("Pacific/Honolulu", "2026-01-01T10:00:00Z", "2026-01-02").day, "Yesterday");
+  assert.equal(stamp("Pacific/Auckland", "2026-01-01T11:30:00Z", "2025-12-31").day, "+2 days");
+});
+
+test("world clock builds formatters lazily and reuses them across DST changes", () => {
+  const instance = { exports: {} };
+  const constructed = [];
+  const intl = { DateTimeFormat: class extends Intl.DateTimeFormat {
+    constructor(language, options) {
+      constructed.push(options.timeZone);
+      super(language, options);
+    }
+  }};
+  runInThisContext("(function(require,module,exports,Intl){" + worldCode.code + "\n})")
+    (nativeRequire, instance, instance.exports, intl);
+  assert.deepEqual(constructed, []);
+  const { cityTime } = instance.exports;
+  for (const epoch of [Date.parse("2026-01-01"), Date.parse("2026-07-01")]) {
+    for (const ru of [true, false]) {
+      cityTime("America/New_York", epoch, epoch, ru);
+      cityTime("UTC", epoch, epoch, ru);
+    }
+  }
+  assert.deepEqual(constructed, ["America/New_York", "UTC"]);
+});
+
+test("clock selection allows one to three zones with no duplicates, gaps or invalid values", () => {
+  const { changeZone } = world.exports;
+  const one = Object.freeze(["UTC"]);
+  const three = Object.freeze(["UTC", "Asia/Tokyo", "Europe/London"]);
+  assert.deepEqual(changeZone(one, 1, "Asia/Tokyo"), three.slice(0, 2));
+  assert.deepEqual(changeZone(three, 1, ""), ["UTC", "Europe/London"]);
+  assert.deepEqual(changeZone(three, 2, "Europe/Moscow"), ["UTC", "Asia/Tokyo", "Europe/Moscow"]);
+  for (const [index, value] of [[-1,"Asia/Tokyo"],[0,""],[0,"fake"],[1,"UTC"],[2,"Europe/London"]]) {
+    assert.deepEqual(changeZone(one, index, value), one);
+  }
+  assert.deepEqual(changeZone(three, 3, "Europe/Moscow"), three);
+});
+
+test("world clock markup is localized and its editor only offers available choices", () => {
+  const { WorldClock, WorldEditor } = world.exports;
+  const zones = ["Europe/Moscow", "Asia/Tokyo"];
+  const minute = Date.parse("2026-01-01T22:17:00Z") / 60000;
+  const localDay = Date.parse("2026-01-01");
+  const render = ru => renderToStaticMarkup(createElement(WorldClock, { zones, ru, minute, localDay }));
+  assert.match(render(true), /Мировые часы.*Москва.*01:17.*Завтра.*UTC\+3.*Токио.*07:17/);
+  assert.match(render(false), /World Clock.*Moscow.*Tomorrow.*Tokyo/);
+  const edit = zones => renderToStaticMarkup(createElement(WorldEditor, { zones, ru: false, onChange() {} }));
+  assert.match(edit(zones), /City 1.*City 2.*Add city/);
+  assert.equal(edit(zones).match(/value="Asia\/Tokyo"/g)?.length, 1);
+  assert.doesNotMatch(edit([...zones, "UTC"]), /Add city/);
+  assert.doesNotMatch(edit(["UTC"]), /Remove city/);
 });
 
 const quiet = { cpu: 2, ram: 42, battery: 84, plugins: [], down: "0", up: "0" };
@@ -160,6 +250,15 @@ test("editing from the footer reveals its detached controls and only stores widg
   assert.ok(group.props.children.every(child => child.props["data-glass"] === ""));
   group.props.children[1].props.onClick();
   assert.deepEqual(saved, [{ calendar:true, clock:false, system:true, utc:false }]);
+  editor().props.children[3].props.onClick();
+  assert.deepEqual(saved.at(-1).world, { enabled: true, zones: world.exports.defaultZones });
+  const cities = () => render().find(node => node?.type === world.exports.WorldEditor);
+  cities().props.onChange(["Europe/London", "UTC"]);
+  editor().props.children[3].props.onClick();
+  assert.equal(cities(), undefined);
+  assert.deepEqual(saved.at(-1).world, { enabled: false, zones: ["Europe/London", "UTC"] });
+  editor().props.children[3].props.onClick();
+  assert.deepEqual(cities().props.zones, ["Europe/London", "UTC"]);
   edit().onClick();
   assert.equal(editor(), undefined);
 });

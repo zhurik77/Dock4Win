@@ -305,14 +305,12 @@ pub fn center_audio(
     if window.label() != "center" || !valid_audio(percent, toggle) {
         return Err("Invalid audio command".into());
     }
-    let handle = window.hwnd().map_err(|e| e.to_string())?;
-    let mut watch = status::AudioWatch::new(handle.0 as isize, 0).ok_or("No output device")?;
-    if let Some(p) = percent {
-        watch.set_percent(p).map_err(|e| e.to_string())?;
-    } else if toggle {
-        watch.toggle_mute().map_err(|e| e.to_string())?;
-    }
-    let volume = watch.volume().ok_or("No output device")?;
+    let action = match percent {
+        Some(percent) => status::AudioAction::SetPercent(percent),
+        None if toggle => status::AudioAction::ToggleMute,
+        None => status::AudioAction::Read,
+    };
+    let volume = status::output_volume(action).map_err(|e| e.to_string())?;
     Ok(Audio {
         percent: volume.percent,
         muted: volume.muted,

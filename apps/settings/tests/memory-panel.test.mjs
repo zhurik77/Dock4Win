@@ -149,6 +149,16 @@ test("WinRust shows installed tools without sampling memory or opening programs"
   assert.deepEqual(panel.calls.slice(1), ["explorer","search","winrust"].map(tool => ["memory_tool", {tool}]));
 });
 
+test("the manager-only profile has a single task manager action", async t => {
+  const panel = fixture(t, [{explorer:false,search:false,manager:true},null],
+    true, await component("WinRustTools"));
+  await panel.settle();
+  assert.doesNotMatch(panel.text(), /Проводник|Поиск|1\/3|GitHub/);
+  panel.click(/Диспетчер задач/);
+  await panel.settle();
+  assert.deepEqual(panel.calls.at(-1), ["memory_tool", {tool:"winrust"}]);
+});
+
 test("missing and partial WinRust installs have distinct help and disabled actions", async t => {
   const tools = await component("WinRustTools");
   const panel = fixture(t, [{explorer:false,search:true,manager:false},new Error("private"),null], false, tools);

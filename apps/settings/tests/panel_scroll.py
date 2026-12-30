@@ -7,7 +7,8 @@ from contextlib import contextmanager
 
 from playwright.sync_api import expect, sync_playwright
 
-from settings_matrix import fixture
+from settings_matrix import DIST, fixture
+from urllib.parse import urlsplit
 
 
 HOST = """
@@ -97,6 +98,12 @@ def panel_page(browser, height, scale, theme):
         page.set_default_timeout(6000)
         page.goto("https://fixture.invalid/")
         expect(page.locator(".cc-audio input")).to_be_visible()
+        # The short-lived control panel and notch should never parse the
+        # complete settings UI, wallpaper catalogue and eleven translations.
+        assets = page.evaluate("""() => performance.getEntriesByType('resource')
+            .map(r => r.name).filter(url => url.endsWith('.js'))""")
+        size = sum((DIST / urlsplit(url).path.lstrip("/")).stat().st_size for url in set(assets))
+        assert 0 < size < 480_000, f"Unexpected panel JavaScript payload: {size} bytes"
         assert page.evaluate("devicePixelRatio") == scale
         yield page
         assert not errors, errors

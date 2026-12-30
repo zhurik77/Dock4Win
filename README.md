@@ -35,6 +35,13 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Dock4Win_0.2.0_x64-setup.exe
 
 Dock4Win hides the Windows taskbar while running. A fresh install enables startup at login. Change that in **System**. To bring back the taskbar, right-click a gap in the dock and choose **Quit Dock4Win**. To uninstall, use **Windows Settings → Apps → Installed apps → Dock4Win**.
 
+## What's new in the 0.3.4 source build
+
+- In **Notifications → Edit widgets → World Clock**, choose up to three time zones from 41 cities and UTC. The clock marks yesterday and tomorrow relative to your local date.
+- Open **Plugins** in Control Center to enable free space on the Windows drive, PC uptime or the ISO week number. All three are local and start disabled. [How the three menu bar slots work](scripts/plugins/README.md#built-in-indicators).
+- In Spotlight, try `23:45 UTC to UTC+05:30`, `100 Mbps to MB/s` or `2.5 weeks to hours`. Press **Enter** on a conversion to copy the result. Exact conversions skip the file index in the default view.
+- The notch updates individual CPU, memory and network labels across displays. The panel loads separately from Settings, and the audio visualizer slows down during silence.
+
 ## Spotlight
 
 Press **Win+S** and start typing an app name. For example, type `paint` and press **Enter** to open Paint. If it is already running, Spotlight brings its window forward. When a completion appears, press **→** at the end of the query to accept it. Use **↑** and **↓** to select a result.

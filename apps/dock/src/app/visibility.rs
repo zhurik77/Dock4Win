@@ -745,6 +745,7 @@ impl App {
                 }
             }
             bar.sync_music_meter();
+            bar.sync_monitor();
             bar.sync_plugins();
         }
         // Windows sometimes omits the shell event when a full-screen app

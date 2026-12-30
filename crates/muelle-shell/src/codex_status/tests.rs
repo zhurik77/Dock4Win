@@ -3,6 +3,9 @@ use super::*;
 use serde_json::{Value, json};
 use std::io;
 
+mod cache;
+pub(super) use cache::record_read;
+
 const NOW: u64 = 1_798_028_800;
 
 fn event(at: &str, limits: Value, tokens: u64) -> String {
@@ -163,9 +166,10 @@ fn bounded_tails_use_the_latest_event_across_sessions() -> io::Result<()> {
         recent(json!({"primary":quota(1.,300)})),
     )?;
     fs::write(day.join("rollout-3.jsonl"), recent(Value::Null))?;
-    let result = read_home(&dir, NOW);
+    let mut cache = Cache::new();
+    let result = cache.read_home(&dir, NOW);
     fs::remove_dir_all(&dir)?;
     assert_eq!(result.unwrap().limits[0].used, 89);
-    assert!(read_home(Path::new("relative"), NOW).is_none());
+    assert!(cache.read_home(Path::new("relative"), NOW).is_none());
     Ok(())
 }

@@ -5,8 +5,8 @@
 //! center button (opens the Windows quick settings: network, volume,
 //! brightness) and the date and time (opens the notification center).
 //!
-//! Cost while idle: one timer that fires once a minute, on the minute, to
-//! redraw the clock. Everything else is event-driven.
+//! The clock wakes on the minute by default. Optional live widgets run their
+//! own timers while visible. Notch counters reuse the current composition tree.
 //!
 //! With auto-hide on, the bar reserves no space and stays off screen. Resting
 //! the pointer briefly at the top edge reveals it.
@@ -920,6 +920,8 @@ pub struct MenuBar {
     /// Widest each monitor column has been at this scale: digits changing
     /// width must not shift the rest of the bar every two seconds.
     monitor_widths: (f32, [f32; 2]),
+    /// Ordered CPU, RAM, upload and download slots of the current unified notch.
+    metrics: Vec<notch::Metric>,
     hwnd: HWND,
     _target: DesktopWindowTarget,
     /// Stable parent: content refreshes must not restart reveal animations.

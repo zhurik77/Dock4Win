@@ -94,7 +94,7 @@ function fixture(t) {
       }
     }},
     "./config":{loadConfig:async()=>({language:"ru"}),logError:()=>assert.fail},
-    "./i18n":{resolveLanguage:lang=>lang},
+    "./language":{resolveLanguage:lang=>lang},
     "./NotificationCenter":{NotificationCenter:"news"},
     "./Nook":{Nook:"nook"},
     "./brand":{PRODUCT:"Dock4Win",CREDIT:"Powered by MacUniverse IT"},

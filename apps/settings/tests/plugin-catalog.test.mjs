@@ -171,3 +171,53 @@ test("does not poll disabled plugins and resumes when the user explicitly enable
   ui.poll();
   assert.equal(ui.calls.length, 4);
 });
+
+const meters = [
+  ["disk", "Free disk space", "Свободное место", "C: 23.4 GiB"],
+  ["uptime", "Uptime", "Время работы ПК", "Up 3d 04:32"],
+  ["iso-week", "ISO week", "Неделя ISO", "2027-W01"],
+];
+for (const ru of [true, false]) {
+  test("connects and disables native meters using stable IDs " + (ru ? "RU" : "EN"), async (t) => {
+    const items = meters.map(([id, label]) => ({ ...fast, id, label, kind: id }));
+    const ui = await fixture(t, (_, args) => ({
+      enabled: true,
+      items: items.map((item, index) => item.id !== args?.id ? item : {
+        ...item, installed: true, enabled: args.enabled, value: meters[index][3],
+        status: args.enabled ? "ready" : "off",
+      }),
+    }), ru);
+    for (const [id, enTitle, ruTitle, value] of meters) {
+      const label = ru ? ruTitle : enTitle;
+      assert.ok(ui.html().includes("pc-" + id));
+      await ui.click((ru ? "Подключить " : "Connect ") + label);
+      assert.deepEqual(ui.calls.at(-1), ["set_plugin_enabled", { id, enabled: true }]);
+      assert.ok(ui.html().includes(value));
+      await ui.click(label);
+      assert.deepEqual(ui.calls.at(-1), ["set_plugin_enabled", { id, enabled: false }]);
+    }
+  });
+}
+
+test("native probe failures do not suggest FastLLM files", async (t) => {
+  const ui = await fixture(t, () => ({ enabled: true, items: [
+    { ...clock, id: "disk", kind: "disk", status: "unavailable", value: null },
+  ] }));
+  assert.match(ui.html(), /Нет показаний/);
+  assert.doesNotMatch(ui.html(), /usage\.json/);
+});
+
+test("a slow catalog read never stacks more polling requests", async (t) => {
+  let release;
+  const ui = await fixture(t, () => new Promise((resolve) => { release = resolve; }));
+  release(initial);
+  await settle();
+  ui.poll(); ui.poll(); ui.poll();
+  assert.equal(ui.calls.length, 2);
+  release(initial);
+  await settle();
+  ui.poll();
+  assert.equal(ui.calls.length, 3);
+  release(initial);
+  await settle();
+});

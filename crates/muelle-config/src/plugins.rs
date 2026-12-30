@@ -14,6 +14,7 @@ mod catalog;
 mod codex;
 #[path = "../../../scripts/plugins/fastllm/plugin.rs"]
 mod fastllm;
+mod meters;
 pub use catalog::{Catalog, CatalogItem, catalog, set_enabled};
 pub use codex::{codex_directory, local_codex_enabled, set_local_codex};
 

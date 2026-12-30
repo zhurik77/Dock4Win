@@ -778,12 +778,12 @@ impl MenuBar {
 
     /// Samples only while the monitor is on and the bar shows; a hidden or
     /// auto-hidden bar costs nothing (issue #64).
-    pub(super) fn sync_monitor(&mut self, shown: bool) {
+    pub(crate) fn sync_monitor(&mut self) {
         // A copy shows the primary bar's readings.
         let wanted = self.widgets.system_monitor
             && self.widgets.monitor_columns() > 0
-            && shown
-            && self.mirror.is_none();
+            && self.mirror.is_none()
+            && (self.shown() || self.mirrors.iter().any(Self::shown));
         if wanted == self.monitor.is_some() {
             return;
         }
@@ -852,11 +852,53 @@ impl MenuBar {
         unsafe {
             SetTimer(Some(self.hwnd), MONITOR_TIMER, MONITOR_EVERY_MS, None);
         }
-        let Some(mut look) = self.look.clone() else {
+        self.present_monitor(gfx, self.monitor_lines())
+    }
+
+    pub(super) fn present_monitor(&mut self, gfx: &Gfx, lines: Option<[String; 4]>) -> Result<()> {
+        let Some(look) = &self.look else {
             return self.refresh(gfx);
         };
-        look.monitor = self.monitor_lines();
+        if look.monitor == lines {
+            return Ok(());
+        }
+        // The unified notch reserves whole pairs of slots independent of the
+        // text widths. Only replace changed, visible brushes. Column changes,
+        // other bar styles and DPI changes still go through normal layout.
+        if super::notch::active(look)
+            && look.monitor.is_some()
+            && let Some(next) = &lines
+        {
+            for bar in &mut self.mirrors {
+                if let Err(error) = bar.replace_metrics(gfx, next) {
+                    muelle_shell::log::line(&format!("monitor mirror: {error:#}"));
+                }
+            }
+            return self.replace_metrics(gfx, next);
+        }
+        let mut look = look.clone();
+        look.monitor = lines;
         self.apply_look(gfx, look)
+    }
+
+    fn replace_metrics(&mut self, gfx: &Gfx, next: &[String; 4]) -> Result<()> {
+        let Some(look) = &mut self.look else {
+            return Ok(());
+        };
+        let Some(previous) = &mut look.monitor else {
+            return Ok(());
+        };
+        for (slot, (old, new)) in self.metrics.iter().zip(previous.iter().zip(next)) {
+            if old != new {
+                slot.update(gfx, new)?;
+            }
+        }
+        previous.clone_from(next);
+        // A copy rebuilds from its own snapshot after a hide/reveal or popup.
+        if let Some(source) = self.mirror.as_mut().and_then(|m| m.source.as_mut()) {
+            source.monitor.clone_from(&look.monitor);
+        }
+        Ok(())
     }
 
     /// CPU and memory, then upload and download, as the bar shows them.

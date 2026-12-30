@@ -3,7 +3,7 @@
 
 use super::{
     File, ITEM_LIMIT, Path, SystemTime, UNIX_EPOCH, Write, directory, fastllm, fs, io, is_link,
-    local_directory, names, prepare, read_text, status, valid_name,
+    local_directory, meters, names, prepare, read_text, status, valid_name,
 };
 use serde::Serialize;
 
@@ -27,6 +27,7 @@ const CLOCKS: [(&str, &str, &str); 3] = [
 const FASTLLM: &str = "fastllm";
 const MANIFEST: &str = include_str!("../../../../scripts/plugins/fastllm/fastllm.json");
 const DISABLED: &str = "Muelle plugin disabled v1\n";
+const CONNECTED: &str = "Dock4Win indicator v1\n";
 
 #[derive(Serialize)]
 pub struct Catalog {
@@ -80,6 +81,12 @@ fn local_status(dir: &Path, id: &str, now: u64) -> Result<String, &'static str> 
     status(&text, now)
 }
 
+// Only known native IDs reach this helper. A custom file named disk.json
+// remains independent from the built-in "disk" opt-in.
+fn connected(dir: &Path, id: &str) -> bool {
+    read_text(&dir.join(".catalog").join(format!("{id}.on"))).as_deref() == Some(CONNECTED)
+}
+
 /// The hot path only evaluates active sources up to the number of free slots.
 pub(super) fn menu_items(dir: &Path, now: u64) -> io::Result<Vec<String>> {
     let state = state_guard(dir)?;
@@ -90,14 +97,26 @@ pub(super) fn menu_items(dir: &Path, now: u64) -> io::Result<Vec<String>> {
         .into_iter()
         .filter(|id| state.is_none() || !disabled(dir, id))
         .filter_map(|id| local_status(dir, &id, now).ok());
-    Ok(priority.into_iter().chain(local).take(ITEM_LIMIT).collect())
+    let system = meters::METERS.iter().filter_map(|&(id, _)| {
+        if state.is_some() && connected(dir, id) && !disabled(dir, id) {
+            meters::sample(id)
+        } else {
+            None
+        }
+    });
+    Ok(priority
+        .into_iter()
+        .chain(local)
+        .chain(system)
+        .take(ITEM_LIMIT)
+        .collect())
 }
 
 fn item(id: &str, installed: bool, enabled: bool) -> CatalogItem {
     let (label, kind) = match CLOCKS.iter().find(|clock| clock.0 == id) {
         Some(clock) => (clock.1, "clock"),
         None if id == FASTLLM => ("FastLLM", "fastllm"),
-        None => (id, "local"),
+        None => meters::find(id).map_or((id, "local"), |(key, name)| (name, key)),
     };
     let status = if !installed {
         "available"
@@ -118,6 +137,9 @@ fn item(id: &str, installed: bool, enabled: bool) -> CatalogItem {
 }
 
 fn preview(dir: &Path, id: &str, now: u64) -> Result<String, &'static str> {
+    if meters::find(id).is_some() {
+        return meters::sample(id).ok_or("unavailable");
+    }
     if id != FASTLLM {
         return local_status(dir, id, now);
     }
@@ -136,6 +158,7 @@ pub(super) fn list(dir: &Path, now: u64, enabled: bool) -> io::Result<Vec<Catalo
         }
         return Ok(std::iter::once(item(FASTLLM, false, false))
             .chain(CLOCKS.iter().map(|clock| item(clock.0, false, false)))
+            .chain(meters::METERS.iter().map(|&(id, _)| item(id, false, false)))
             .collect());
     };
     let state = state_guard(dir)?;
@@ -148,6 +171,10 @@ pub(super) fn list(dir: &Path, now: u64, enabled: bool) -> io::Result<Vec<Catalo
         if !items.iter().any(|entry| entry.id == id) {
             items.push(item(id, false, false));
         }
+    }
+    for (id, _) in meters::METERS {
+        let installed = state.is_some() && connected(dir, id);
+        items.push(item(id, installed, installed && !disabled(dir, id)));
     }
     if enabled {
         let mut slots = ITEM_LIMIT;
@@ -178,6 +205,16 @@ pub fn catalog(enabled: bool) -> io::Result<Catalog> {
 }
 
 fn install(dir: &Path, id: &str, enable: bool) -> io::Result<()> {
+    if meters::find(id).is_some() {
+        if connected(dir, id) {
+            return Ok(());
+        }
+        if !enable {
+            return Err(refused());
+        }
+        return File::create_new(dir.join(".catalog").join(format!("{id}.on")))?
+            .write_all(CONNECTED.as_bytes());
+    }
     if id == FASTLLM {
         let path = dir.join(".catalog/fastllm.json");
         if enable && !exists(&path)? {
@@ -206,7 +243,7 @@ fn install(dir: &Path, id: &str, enable: bool) -> io::Result<()> {
 }
 
 pub(super) fn change(dir: &Path, id: &str, enable: bool) -> io::Result<()> {
-    if id != FASTLLM && !valid_name(id) {
+    if id != FASTLLM && meters::find(id).is_none() && !valid_name(id) {
         return Err(refused());
     }
     let _guard = prepare(dir)?;

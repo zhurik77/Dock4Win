@@ -45,7 +45,7 @@ fn manager() -> Option<PathBuf> {
 }
 
 pub fn installed() -> bool {
-    Tool::Manager.available() || manager().is_some()
+    manager().is_some() || Tool::Manager.available()
 }
 
 #[derive(serde::Serialize)]
@@ -83,12 +83,11 @@ fn allowed(window: &str, tool: &str) -> bool {
 fn open(tool: &str) -> Result<(), &'static str> {
     let unavailable = "Memory tool unavailable";
     let executable = match tool {
-        "winrust" => {
-            if Tool::Manager.launch().is_ok() {
-                return Ok(());
-            }
-            manager().ok_or(unavailable)?
-        }
+        // Prefer the maintained system install over a pinned portable copy.
+        "winrust" => match manager() {
+            Some(path) => path,
+            None => return Tool::Manager.launch().map_err(|_| unavailable),
+        },
         "explorer" => return Tool::Explorer.launch().map_err(|_| unavailable),
         "search" => return Tool::Search.launch().map_err(|_| unavailable),
         "manager" => known(&FOLDERID_System)

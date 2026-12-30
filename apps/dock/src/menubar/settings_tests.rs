@@ -14,6 +14,118 @@ fn unified() -> MenuBarWidgets {
 }
 
 #[test]
+#[ignore = "Hidden native compositor with synthetic monitor samples"]
+fn native_notch_updates_readings_without_rebuilding_the_menu() -> Result<()> {
+    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
+    struct Ole;
+    impl Drop for Ole {
+        fn drop(&mut self) {
+            // SAFETY: Balanced below on this same test thread.
+            unsafe { OleUninitialize() };
+        }
+    }
+    // SAFETY: This fixture owns all the drag targets on the thread.
+    unsafe { OleInitialize(None)? };
+    let _ole = Ole;
+    use windows::Win32::System::WinRT::{
+        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
+        DispatcherQueueOptions,
+    };
+    // SAFETY: All composition objects are dropped before this thread's queue.
+    let _queue = unsafe {
+        CreateDispatcherQueueController(DispatcherQueueOptions {
+            dwSize: size_of::<DispatcherQueueOptions>() as u32,
+            threadType: DQTYPE_THREAD_CURRENT,
+            apartmentType: DQTAT_COM_STA,
+        })?
+    };
+    let gfx = Gfx::new()?;
+    let mut bar = MenuBar::create(&gfx, false, false, true, unified())?;
+    bar.set_visible(false)?;
+    let mut look = bar.look.clone().context("initial look")?;
+    look.track = Some(crate::media::Track::test_fixture());
+    look.tray = Default::default();
+    look.active_providers = Default::default();
+    look.screen.left = 0;
+    let sample = |n: u32| {
+        [
+            format!("CPU {n}%"),
+            "RAM 58%".into(),
+            "↑ 0 KB/s".into(),
+            format!("↓ {} MB/s", n * 3),
+        ]
+    };
+    for (width, scale, style) in [
+        (2240., 1.25, NookStyle::Full),
+        (1240., 1.5, NookStyle::Compact),
+        (980., 1., NookStyle::Full),
+    ] {
+        look.widgets.nook_style = style;
+        look.scale = scale;
+        look.screen.right = (width * scale) as i32;
+        look.monitor = Some(sample(0));
+        bar.apply_look(&gfx, look.clone())?;
+        if width == 2240. {
+            assert_eq!(bar.metrics.len(), 4);
+            let cpu = bar.metrics[0].brush()?;
+            let memory = bar.metrics[1].brush()?;
+            bar.present_monitor(&gfx, Some(sample(99)))?;
+            assert_ne!(cpu, bar.metrics[0].brush()?, "new CPU artwork");
+            assert_eq!(memory, bar.metrics[1].brush()?, "unchanged RAM artwork");
+        }
+        let start = std::time::Instant::now();
+        let mut builds = 0;
+        let original = bar.triggers_span;
+        for n in 1..=30 {
+            let before = bar.layers.foreground()?;
+            bar.present_monitor(&gfx, Some(sample(n)))?;
+            builds += usize::from(before != bar.layers.foreground()?);
+            assert_eq!(
+                bar.look.as_ref().and_then(|l| l.monitor.as_ref()),
+                Some(&sample(n))
+            );
+            assert!(bar.triggers_span == original);
+        }
+        eprintln!(
+            "{width} @ {scale}: 30 monitor ticks, {builds} rebuilds, {:?}",
+            start.elapsed()
+        );
+        assert_eq!(builds, 0);
+        let root = bar.layers.foreground()?;
+        bar.present_monitor(&gfx, None)?;
+        assert_ne!(root, bar.layers.foreground()?, "layout changed");
+    }
+    look.screen = muelle_shell::system::primary_monitor()
+        .context("display")?
+        .screen;
+    look.monitor = Some(sample(1));
+    let mut copy = MenuBar::create_mirror(&gfx, look.screen, true, look.widgets)?;
+    copy.set_visible(false)?;
+    bar.mirrors.push(copy);
+    bar.apply_look(&gfx, look)?;
+    let previous = bar.mirrors[0].layers.foreground()?;
+    bar.present_monitor(&gfx, Some(sample(2)))?;
+    assert_eq!(previous, bar.mirrors[0].layers.foreground()?);
+    bar.mirrors[0].refresh(&gfx)?;
+    assert_eq!(
+        bar.mirrors[0]
+            .look
+            .as_ref()
+            .and_then(|l| l.monitor.as_ref()),
+        Some(&sample(2))
+    );
+    // Simulate revealing the copy without actually showing the test window.
+    bar.mirrors[0].visible = true;
+    bar.mirrors[0].revealed = true;
+    bar.sync_monitor();
+    assert!(bar.monitor.is_some() && bar.mirrors[0].monitor.is_none());
+    bar.mirrors[0].visible = false;
+    bar.sync_monitor();
+    assert!(bar.monitor.is_none());
+    Ok(())
+}
+
+#[test]
 fn inactive_nook_does_not_override_music_or_monitor_settings() {
     let active = MenuBarWidgets {
         nook_style: NookStyle::Minimal,

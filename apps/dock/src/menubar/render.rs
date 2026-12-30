@@ -153,6 +153,7 @@ impl MenuBar {
 
     pub(super) fn build(&mut self, gfx: &Gfx, look: &Look) -> Result<()> {
         self.music_bars.clear();
+        self.metrics.clear();
         let c = &gfx.compositor;
         let scale = look.scale;
         let px = |logical: f32| (logical * scale).round();
