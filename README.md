@@ -1,6 +1,6 @@
 # Dock4Win — a macOS-style dock and menu bar for Windows 11
 
-**Powered by MacUniverse IT** · [Русский](README.ru.md) · [Download for Windows x64](https://github.com/zhurik77/Dock4Win/releases/latest) · [Report a bug](https://github.com/zhurik77/Dock4Win/issues)
+**Powered by MacUniverse IT** · [Русский](README.ru.md) · [Download for Windows x64](https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe) · [Releases](https://github.com/zhurik77/Dock4Win/releases) · [Report a bug](https://github.com/zhurik77/Dock4Win/issues)
 
 Dock4Win is an open-source dock, app launcher and window switcher for Windows 11. Pin your daily apps, hover for window previews and use Mission Control to switch desktops. The notch at the top keeps music, CPU, RAM, network speeds and Codex limits in view.
 
@@ -18,29 +18,31 @@ Press **Win** to browse the [Launchpad app grid](#launchpad) or **Win+S** to [se
 
 Choose **Search → Search style → Both** to use both shortcuts. [Set up the interactive notch](#one-notch-for-music-system-stats-and-codex) · [Keyboard shortcuts](#keyboard-shortcuts) · [Plugins](#local-plugins)
 
-## Install Dock4Win 0.2.0
-
-The links below point to the published release. Build this branch from source to try features marked 0.3.0.
+## Install Dock4Win 0.3.4
 
 You need Windows 11 x64 and the Microsoft Edge WebView2 Runtime for Settings and desktop panels. The installer targets the current Windows user.
 
-1. Open the [0.2.0 release](https://github.com/zhurik77/Dock4Win/releases/tag/v0.2.0). Download [Dock4Win_0.2.0_x64-setup.exe](https://github.com/zhurik77/Dock4Win/releases/download/v0.2.0/Dock4Win_0.2.0_x64-setup.exe) and [SHA256SUMS.txt](https://github.com/zhurik77/Dock4Win/releases/download/v0.2.0/SHA256SUMS.txt).
+1. Open the [0.3.4 release](https://github.com/zhurik77/Dock4Win/releases/tag/v0.3.4). Download [Dock4Win_0.3.4_x64-setup.exe](https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/Dock4Win_0.3.4_x64-setup.exe) and [SHA256SUMS.txt](https://github.com/zhurik77/Dock4Win/releases/download/v0.3.4/SHA256SUMS.txt).
 2. This installer is **unsigned**. Windows may show a SmartScreen warning. In PowerShell, run the command below from your download folder. Compare the entire hash with the entry in `SHA256SUMS.txt`. If they differ, stop.
 3. Run the installer. On a first interactive install, the privacy page lets you disable update checks, AI usage and weather before launch. See [Privacy](#privacy) for the data each feature uses.
 4. Right-click a gap between dock icons and choose **Dock4Win Settings**. Press **Ctrl+F**, type a setting name such as `CPU` or `hover`, then press **Enter** to go to it.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Dock4Win_0.2.0_x64-setup.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Dock4Win_0.3.4_x64-setup.exe
 ```
 
 Dock4Win hides the Windows taskbar while running. A fresh install enables startup at login. Change that in **System**. To bring back the taskbar, right-click a gap in the dock and choose **Quit Dock4Win**. To uninstall, use **Windows Settings → Apps → Installed apps → Dock4Win**.
 
-## What's new in the 0.3.4 source build
+## What's new in Dock4Win 0.3.4
 
 - In **Notifications → Edit widgets → World Clock**, choose up to three time zones from 41 cities and UTC. The clock marks yesterday and tomorrow relative to your local date.
 - Open **Plugins** in Control Center to enable free space on the Windows drive, PC uptime or the ISO week number. All three are local and start disabled. [How the three menu bar slots work](scripts/plugins/README.md#built-in-indicators).
 - In Spotlight, try `23:45 UTC to UTC+05:30`, `100 Mbps to MB/s` or `2.5 weeks to hours`. Press **Enter** on a conversion to copy the result. Exact conversions skip the file index in the default view.
 - The notch updates individual CPU, memory and network labels across displays. The panel loads separately from Settings, and the audio visualizer slows down during silence.
+
+<p align="center">
+  <img src="assets/screenshots/world-clock.png" width="378" alt="World Clock in Notification Center shows the local day and time in New York, Moscow and Tokyo">
+</p>
 
 ## Spotlight
 
@@ -129,7 +131,7 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
 
 1. In **Menu bar**, enable **Media player** and **System monitor**. For a live equalizer, enable **System audio spectrum** and **Notch → Music visualizer**.
 2. In **Notch**, turn on **Interactive notch**, choose **CPU, memory, network** and enable **Expand on hover**. Rest the pointer on the notch to open all tabs. Move into the panel to use it or move away to dismiss it. Click inside to keep it open until focus changes or you press **Esc**.
-3. In 0.3.0, enable plugins under **Menu bar**. Choose **AI** in the notch or **Notch → Codex · On this PC → Turn on**. Each ring shows the share of a quota used. Check the remaining percentage, reset time and sample age alongside it. The token total covers the latest session with available data. It is not a bill.
+3. Enable plugins under **Menu bar**. Choose **AI** in the notch or **Notch → Codex · On this PC → Turn on**. Each ring shows the share of a quota used. Check the remaining percentage, reset time and sample age alongside it. The token total covers the latest session with available data. It is not a bill.
 4. To query providers, enable **Menu bar → Online AI usage** separately. If both sources are enabled, the online Codex indicator takes precedence on the bar. The **AI** tab still shows the local summary.
 
 **Keyboard navigation.** Type the first letters of a command in an open context menu. Both Cyrillic and Latin input work. Home and End jump to the first and last item. Use arrow keys on the notch or Control Center tab strip. Esc closes the panel.
@@ -153,7 +155,7 @@ Open **Settings → Mascot**, the second item in the sidebar. Choose one of ten 
 
 Reorder or hide the Today, Media, Files, Timer, Note and AI modules in **Customize notch**. Drop up to 12 local files on the shelf. Removing an entry leaves the file intact. The timer remembers its deadline when the panel closes. No background alarm sounds while the panel is closed.
 
-## Control Center and memory in 0.3.0
+## Control Center and memory
 
 | Control Center | Notification Center |
 | --- | --- |
@@ -190,7 +192,7 @@ Starting with 0.3.3, Control Center has a dedicated [WinRust](https://github.com
 
 - **File manager** opens WinRust Explorer. The Dock Explorer pin and regular local folders use it too.
 - **Search** opens a new WinRust window with the search field active in your home folder. Spotlight and Windows indexing stay unchanged.
-- **Task Manager** starts WinRust on demand. **Ctrl+Shift+Esc** still opens the system task manager.
+- **Task Manager** opens the installed WinRust Task Manager, falling back to the portable copy. When only Task Manager is available, the WinRust section shows just that button. Dock4Win leaves **Ctrl+Shift+Esc** unchanged.
 
 To undo this integration, close the tools, rename `tools` to `tools.off`, then reopen Control Center. Dock4Win leaves the login shell, system folder associations and Windows services unchanged.
 
@@ -223,7 +225,7 @@ The bar reads local JSON about every five seconds and shows up to three labels w
 
 ## Privacy
 
-In 0.3.0, update checks and weather are enabled by default. **Local Codex statistics and online AI usage each need their own opt-in.** Upgrading preserves your preferences.
+Update checks and weather are enabled by default. **Local Codex statistics and online AI usage each need their own opt-in.** Upgrading preserves your preferences.
 
 | Feature | What it accesses |
 | --- | --- |
@@ -240,7 +242,7 @@ Use Windows x64, PowerShell 7.3+, Rust with the MSVC toolchain, Visual Studio C+
 
 ```powershell
 pwsh -File .\scripts\build-installer.ps1
-cargo test --workspace --locked
+cargo test --locked
 pnpm --dir apps/settings test
 python -m unittest discover -s scripts/tests
 ```

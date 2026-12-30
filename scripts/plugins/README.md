@@ -7,7 +7,7 @@ Treat each label and value as public text visible on screen and in recordings.
 
 ## Built-in indicators
 
-Open **Control Center → Plugins** in the 0.3.4 source build. Turn on the menu bar
+Open **Control Center → Plugins** in Dock4Win 0.3.4. Turn on the menu bar
 switch and choose an indicator. The following three are off by default and
 require no external scripts or network connection.
 
@@ -48,7 +48,7 @@ to your real plugin directory with `node --test scripts/plugins/free-space.test.
 
 Dock4Win can display Codex usage inside the native notch. Select the
 interactive notch, Full or Compact style, and enable menu bar plugins.
-The meter is off by default. In 0.3.0 choose **AI → Turn on** in the notch.
+The meter is off by default. Choose **AI → Turn on** in the notch.
 **Turn off** revokes permission even if the global plugins switch is off.
 The same permission can be set using PowerShell:
 
